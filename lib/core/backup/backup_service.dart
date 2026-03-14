@@ -39,6 +39,8 @@ class BackupService {
           'creditLimit': card.creditLimit,
           'colorIndex': card.colorIndex,
           'usageCount': card.usageCount,
+          'createdAt': card.createdAt.toIso8601String(),
+          'offersCashback': card.offersCashback,
         };
       }).toList();
 
@@ -51,6 +53,8 @@ class BackupService {
           'date': tx.date.toIso8601String(),
           'note': tx.note,
           'type': tx.type.index,
+          'cashbackAmount': tx.cashbackAmount,
+          'isCashbackReceived': tx.isCashbackReceived,
         };
       }).toList();
 
@@ -176,6 +180,8 @@ class BackupService {
           creditLimit: c['creditLimit'],
           colorIndex: c['colorIndex'],
           usageCount: c['usageCount'] ?? 0,
+          createdAt: c['createdAt'] != null ? DateTime.tryParse(c['createdAt']) : null,
+          offersCashback: c['offersCashback'] ?? false,
         );
         // Hive usually adds by auto-increment key if using add(), but we used put() with ID in repo?
         // CardRepository uses put(card.id, card).
@@ -191,6 +197,8 @@ class BackupService {
           date: DateTime.parse(t['date']),
           note: t['note'],
           type: TransactionType.values[t['type']],
+          cashbackAmount: t['cashbackAmount']?.toDouble(),
+          isCashbackReceived: t['isCashbackReceived'],
         );
          await transactionBox.put(tx.id, tx);
       }

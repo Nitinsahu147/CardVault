@@ -28,13 +28,15 @@ class CardModelAdapter extends TypeAdapter<CardModel> {
       creditLimit: fields[8] as double?,
       colorIndex: fields[9] as int,
       usageCount: fields[11] == null ? 0 : fields[11] as int,
+      createdAt: fields[12] as DateTime?,
+      offersCashback: fields[13] == null ? false : fields[13] as bool,
     );
   }
 
   @override
   void write(BinaryWriter writer, CardModel obj) {
     writer
-      ..writeByte(11)
+      ..writeByte(13)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -56,7 +58,11 @@ class CardModelAdapter extends TypeAdapter<CardModel> {
       ..writeByte(10)
       ..write(obj.subCategory)
       ..writeByte(11)
-      ..write(obj.usageCount);
+      ..write(obj.usageCount)
+      ..writeByte(12)
+      ..write(obj.createdAt)
+      ..writeByte(13)
+      ..write(obj.offersCashback);
   }
 
   @override

@@ -32,6 +32,9 @@ class AddCardScreen extends HookConsumerWidget {
     
     final selectedCardType = useState(cardToEdit?.cardType ?? CardType.credit);
     final selectedColorIndex = useState(cardToEdit?.colorIndex ?? 0);
+    // Initialize to true for old known cashback cards or newly selected categories
+    final cashbackSubCategories = ['Amazon Pay', 'Flipkart Axis', 'Swiggy HDFC', 'Tata Neu', 'Cashback', 'Millennia', 'Coral', 'Sapphiro', 'Neo', 'Regalia'];
+    final offersCashback = useState(cardToEdit?.offersCashback ?? cashbackSubCategories.contains(cardToEdit?.subCategory));
 
     // Initial setup to sync dropdowns with controllers
     useEffect(() {
@@ -40,6 +43,9 @@ class AddCardScreen extends HookConsumerWidget {
       }
       if (selectedSubCategoryDropdown.value != 'Other') {
         subCategoryController.text = selectedSubCategoryDropdown.value ?? '';
+        if (cashbackSubCategories.contains(selectedSubCategoryDropdown.value)) {
+          offersCashback.value = true;
+        }
       }
       return null;
     }, []);
@@ -222,9 +228,10 @@ class AddCardScreen extends HookConsumerWidget {
                 controller: cardNumberController,
                 decoration: const InputDecoration(labelText: 'Card Number', prefixIcon: Icon(Icons.credit_card)),
                 keyboardType: TextInputType.number,
-                maxLength: 19,
+                maxLength: 16,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 onChanged: (_) => formKey.value.currentState?.setState(() {}),
-                validator: (v) => v!.length < 16 ? 'Invalid Card Number' : null,
+                validator: (v) => (v == null || v.length < 16) ? 'Invalid Card Number' : null,
               ),
               const SizedBox(height: 16),
               const SizedBox(height: 16),
@@ -298,6 +305,19 @@ class AddCardScreen extends HookConsumerWidget {
                 ),
               ],
 
+              const SizedBox(height: 16),
+              
+              CheckboxListTile(
+                title: const Text('Offers Cashback?', style: TextStyle(color: Colors.white, fontSize: 16)),
+                subtitle: const Text('Enable this to track cashback for every transaction', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                value: offersCashback.value,
+                onChanged: (v) => offersCashback.value = v ?? false,
+                activeColor: AppTheme.primaryColor,
+                checkColor: Colors.white,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.trailing,
+              ),
+
               const SizedBox(height: 30),
               ElevatedButton(
                 onPressed: () async {
@@ -332,6 +352,8 @@ class AddCardScreen extends HookConsumerWidget {
                       colorIndex: selectedColorIndex.value,
                       creditLimit: double.tryParse(creditLimitController.text),
                       usageCount: cardToEdit?.usageCount ?? 0, // Preserve usage count
+                      createdAt: cardToEdit?.createdAt, // Preserve creation date
+                      offersCashback: offersCashback.value,
                     );
 
                     await ref.read(cardRepositoryProvider).addCard(card); // addCard uses put() so it updates if ID exists

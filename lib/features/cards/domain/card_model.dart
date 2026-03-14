@@ -65,6 +65,12 @@ class CardModel extends HiveObject {
   @HiveField(11, defaultValue: 0)
   final int usageCount;
 
+  @HiveField(12)
+  final DateTime createdAt;
+
+  @HiveField(13, defaultValue: false)
+  final bool offersCashback;
+
   CardModel({
     String? id,
     required this.bankName,
@@ -77,7 +83,10 @@ class CardModel extends HiveObject {
     this.creditLimit,
     required this.colorIndex,
     this.usageCount = 0,
-  }) : id = id ?? const Uuid().v4();
+    DateTime? createdAt,
+    this.offersCashback = false,
+  })  : id = id ?? const Uuid().v4(),
+        createdAt = createdAt ?? DateTime.now();
   
   String get last4Digits => cardNumber.length >= 4 
       ? cardNumber.substring(cardNumber.length - 4) 
@@ -87,4 +96,6 @@ class CardModel extends HiveObject {
     // Split into chunks of 4
     return cardNumber.replaceAllMapped(RegExp(r'.{4}'), (match) => '${match.group(0)} ');
   }
+
+  bool get providesCashback => offersCashback;
 }

@@ -41,10 +41,12 @@ class CardRepository {
         expiryDate: card.expiryDate,
         cvv: card.cvv,
         cardType: card.cardType,
-        subCategory: card.subCategory, // Ensure this field exists
+        subCategory: card.subCategory,
         creditLimit: card.creditLimit,
         colorIndex: card.colorIndex,
         usageCount: card.usageCount + 1,
+        createdAt: card.createdAt,
+        offersCashback: card.offersCashback,
       );
       await updateCard(updatedCard);
     }

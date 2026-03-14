@@ -31,6 +31,12 @@ class TransactionModel extends HiveObject {
   @HiveField(5)
   final TransactionType type;
 
+  @HiveField(6)
+  final double? cashbackAmount;
+
+  @HiveField(7)
+  final bool? isCashbackReceived;
+
   TransactionModel({
     String? id,
     required this.cardId,
@@ -38,5 +44,7 @@ class TransactionModel extends HiveObject {
     required this.date,
     required this.note,
     required this.type,
+    this.cashbackAmount,
+    this.isCashbackReceived,
   }) : id = id ?? const Uuid().v4();
 }

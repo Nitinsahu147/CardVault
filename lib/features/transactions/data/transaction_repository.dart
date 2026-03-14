@@ -26,4 +26,8 @@ class TransactionRepository {
   Future<void> deleteTransaction(String id) async {
     await _box.delete(id);
   }
+
+  Stream<BoxEvent> watchTransactions() {
+    return _box.watch();
+  }
 }

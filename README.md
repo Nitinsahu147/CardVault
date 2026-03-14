@@ -40,23 +40,30 @@ Manage your spending with intuitive visualizations, track transactions, and secu
 - **💳 Card Management**: 
   - Add, edit, and delete cards with a beautiful, glassmorphic UI.
   - Supports Visa, MasterCard, RuPay, Amex, and more.
+- **🎁 Offers & Cashback**: 
+  - Mark specific cards for ongoing offers and effortlessly track **Pending Cashback**.
+- **📈 Comprehensive Dashboard**: 
+  - View "Total Bill to Pay", "Total Advance Paid", and "Pending Cashback" at a glance.
 - **📊 Transaction Tracking**: 
-  - Track debits and credits.
+  - Add, **edit**, and **delete** transactions dynamically.
   - Visual indicators for **Total Debit** (Red 🔴) and **Surplus** (Green 🟢).
+- **🔍 Smart Filtering**: 
+  - Conveniently filter cards by transaction amount to monitor specific spending goals.
 - **📅 Smart Date Picker**: Backdate transactions for accurate record-keeping.
 - **🇮🇳 Localized**: Built-in support for Indian Rupee (₹).
 - **💾 Encrypted Backup & Restore**: 
   - Export your data securely with password protection.
-  - Restore your data seamlessly on any device.
+  - Restore your data seamlessly with robust backup validation.
+- **⚡ Fast Startup**: Optimized app initialization for an instant, crash-free launch experience.
 - **🌓 Dark Mode**: Sleek, battery-friendly dark theme optimized for OLED displays.
 
 ---
 
 ## 📸 Screenshots
 
-| Home Screen | Card Details | Add Transaction | Security Settings |
+| Home Screen | Add Card | Add Transaction | Security Settings |
 |:-----------:|:------------:|:---------------:|:-----------------:|
-| <img src="assets/screenshots/home.jpg" width="200" alt="Home Screen"> | <img src="assets/screenshots/detail.jpg" width="200" alt="Card Details"> | <img src="assets/screenshots/transaction.jpg" width="200" alt="Add Transaction"> | <img src="assets/screenshots/settings.jpg" width="200" alt="Settings"> |
+| <img src="assets/screenshots/home.jpg" width="200" alt="Home Screen"> | <img src="assets/screenshots/addCard.jpg" width="200" alt="Add Card"> | <img src="assets/screenshots/transaction.jpg" width="200" alt="Add Transaction"> | <img src="assets/screenshots/settings.jpg" width="200" alt="Settings"> |
 
 ---
 
