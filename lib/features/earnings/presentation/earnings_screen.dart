@@ -47,7 +47,7 @@ final allEarningEntriesProvider = Provider<List<EarningEntry>>((ref) {
   final customerMap = {for (final c in customers) c.id: c};
   final entries = repo
       .getAllTransactions()
-      .where((tx) => (tx.earnedAmount ?? 0) > 0)
+      .where((tx) => !tx.isDeleted && (tx.earnedAmount ?? 0) > 0)
       .map((tx) => EarningEntry(
             transaction: tx,
             customer: customerMap[tx.customerId],

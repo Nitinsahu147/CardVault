@@ -51,6 +51,9 @@ class LedgerTransactionModel extends HiveObject {
   final DateTime date;
   final DateTime createdAt;
   final double? earnedAmount;
+  final bool isDeleted;
+  final DateTime? deletedAt;
+  final String? editHistoryJson;
 
   LedgerTransactionModel({
     String? id,
@@ -61,8 +64,24 @@ class LedgerTransactionModel extends HiveObject {
     required this.date,
     DateTime? createdAt,
     this.earnedAmount,
+    this.isDeleted = false,
+    this.deletedAt,
+    this.editHistoryJson,
   })  : id = id ?? const Uuid().v4(),
         createdAt = createdAt ?? DateTime.now();
+
+  bool get wasEdited => editHistoryJson != null && editHistoryJson!.isNotEmpty;
+
+  Map<String, dynamic> toHistorySnapshot({DateTime? editedAt}) {
+    return {
+      if (editedAt != null) 'editedAt': editedAt.toIso8601String(),
+      'amount': amount,
+      'note': note,
+      'type': type == LedgerTransactionType.gave ? 'You Gave' : 'You Got',
+      'date': date.toIso8601String(),
+      'earnedAmount': earnedAmount,
+    };
+  }
 
   LedgerTransactionModel copyWith({
     String? id,
@@ -73,6 +92,9 @@ class LedgerTransactionModel extends HiveObject {
     DateTime? date,
     DateTime? createdAt,
     double? earnedAmount,
+    bool? isDeleted,
+    DateTime? deletedAt,
+    String? editHistoryJson,
   }) {
     return LedgerTransactionModel(
       id: id ?? this.id,
@@ -83,6 +105,9 @@ class LedgerTransactionModel extends HiveObject {
       date: date ?? this.date,
       createdAt: createdAt ?? this.createdAt,
       earnedAmount: earnedAmount ?? this.earnedAmount,
+      isDeleted: isDeleted ?? this.isDeleted,
+      deletedAt: deletedAt ?? this.deletedAt,
+      editHistoryJson: editHistoryJson ?? this.editHistoryJson,
     );
   }
 }
@@ -191,13 +216,16 @@ class LedgerTransactionModelAdapter extends TypeAdapter<LedgerTransactionModel> 
       date: (fields[5] as DateTime?) ?? DateTime.now(),
       createdAt: fields[6] as DateTime?,
       earnedAmount: (fields[7] as num?)?.toDouble(),
+      isDeleted: fields[8] == null ? false : fields[8] as bool,
+      deletedAt: fields[9] as DateTime?,
+      editHistoryJson: fields[10] as String?,
     );
   }
 
   @override
   void write(BinaryWriter writer, LedgerTransactionModel obj) {
     writer
-      ..writeByte(8)
+      ..writeByte(11)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -213,7 +241,13 @@ class LedgerTransactionModelAdapter extends TypeAdapter<LedgerTransactionModel> 
       ..writeByte(6)
       ..write(obj.createdAt)
       ..writeByte(7)
-      ..write(obj.earnedAmount);
+      ..write(obj.earnedAmount)
+      ..writeByte(8)
+      ..write(obj.isDeleted)
+      ..writeByte(9)
+      ..write(obj.deletedAt)
+      ..writeByte(10)
+      ..write(obj.editHistoryJson);
   }
 
   @override

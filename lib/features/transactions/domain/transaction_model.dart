@@ -37,6 +37,15 @@ class TransactionModel extends HiveObject {
   @HiveField(7)
   final bool? isCashbackReceived;
 
+  @HiveField(8, defaultValue: false)
+  final bool isDeleted;
+
+  @HiveField(9)
+  final DateTime? deletedAt;
+
+  @HiveField(10)
+  final String? editHistoryJson;
+
   TransactionModel({
     String? id,
     required this.cardId,
@@ -46,5 +55,21 @@ class TransactionModel extends HiveObject {
     required this.type,
     this.cashbackAmount,
     this.isCashbackReceived,
+    this.isDeleted = false,
+    this.deletedAt,
+    this.editHistoryJson,
   }) : id = id ?? const Uuid().v4();
+
+  bool get wasEdited => editHistoryJson != null && editHistoryJson!.isNotEmpty;
+
+  Map<String, dynamic> toHistorySnapshot({DateTime? editedAt}) {
+    return {
+      if (editedAt != null) 'editedAt': editedAt.toIso8601String(),
+      'amount': amount,
+      'note': note,
+      'type': type == TransactionType.credit ? 'Credit' : 'Debit',
+      'date': date.toIso8601String(),
+      'cashbackAmount': cashbackAmount,
+    };
+  }
 }

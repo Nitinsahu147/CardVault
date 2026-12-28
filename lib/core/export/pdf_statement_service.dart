@@ -253,7 +253,7 @@ class PdfStatementService {
 
     try {
       final filtered = transactions
-          .where((tx) => chosenPeriod.includes(tx.date))
+          .where((tx) => !tx.isDeleted && chosenPeriod.includes(tx.date))
           .toList()
         ..sort((a, b) => b.date.compareTo(a.date));
 
@@ -577,19 +577,20 @@ class PdfStatementService {
     if (chosenPeriod == null) return;
 
     try {
-      // Compute opening balance for any entries strictly before chosen start date
+      // Compute opening balance for any active entries strictly before chosen start date
       double openingBalance = 0;
-      for (final tx in transactions) {
+      for (final tx in transactions.where((e) => !e.isDeleted)) {
         if (chosenPeriod.isBeforeStart(tx.date)) {
           openingBalance +=
               tx.type == LedgerTransactionType.gave ? tx.amount : -tx.amount;
         }
       }
 
-      // Compute full running balances chronologically, then filter to chosen period
+      // Compute full running balances chronologically, then keep active entries in period
       final allEntries = computeRunningBalances(transactions);
       final entries = allEntries
-          .where((entry) => chosenPeriod.includes(entry.tx.date))
+          .where((entry) =>
+              !entry.tx.isDeleted && chosenPeriod.includes(entry.tx.date))
           .toList();
 
       double totalGave = 0;

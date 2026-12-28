@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/export/pdf_statement_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/crimson_atmosphere.dart';
+import '../../../../core/widgets/edit_history_sheet.dart';
 import '../domain/card_model.dart';
 import '../../transactions/domain/transaction_model.dart';
 import '../../transactions/data/transaction_repository.dart';
@@ -191,7 +192,7 @@ class _CardDetailScreenState extends ConsumerState<CardDetailScreen> {
           double totalCashback = 0;
           double receivedCashback = 0;
 
-          for (var t in allTransactions) {
+          for (var t in allTransactions.where((e) => !e.isDeleted)) {
             if (t.type == TransactionType.debit) {
               totalDebits += t.amount;
             } else {
@@ -700,9 +701,15 @@ class _CardDetailScreenState extends ConsumerState<CardDetailScreen> {
     final isCredit = transaction.type == TransactionType.credit;
     final hasCashback = (transaction.cashbackAmount ?? 0) > 0;
     final cbReceived = transaction.isCashbackReceived == true;
+    final isDeleted = transaction.isDeleted;
+    final isEdited = transaction.wasEdited;
 
-    return Material(
-      color: Colors.white.withOpacity(0.04),
+    return Opacity(
+      opacity: isDeleted ? 0.52 : 1.0,
+      child: Material(
+      color: isDeleted
+          ? Colors.red.withValues(alpha: 0.05)
+          : Colors.white.withValues(alpha: 0.04),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -714,12 +721,18 @@ class _CardDetailScreenState extends ConsumerState<CardDetailScreen> {
             children: [
               CircleAvatar(
                 radius: 20,
-                backgroundColor: isCredit
-                    ? Colors.green.withOpacity(0.18)
-                    : Colors.red.withOpacity(0.18),
+                backgroundColor: isDeleted
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : (isCredit
+                        ? Colors.green.withValues(alpha: 0.18)
+                        : Colors.red.withValues(alpha: 0.18)),
                 child: Icon(
-                  isCredit ? Icons.arrow_downward : Icons.arrow_upward,
-                  color: isCredit ? Colors.greenAccent : Colors.redAccent,
+                  isDeleted
+                      ? Icons.close_rounded
+                      : (isCredit ? Icons.arrow_downward : Icons.arrow_upward),
+                  color: isDeleted
+                      ? Colors.white54
+                      : (isCredit ? Colors.greenAccent : Colors.redAccent),
                   size: 18,
                 ),
               ),
@@ -730,30 +743,102 @@ class _CardDetailScreenState extends ConsumerState<CardDetailScreen> {
                   children: [
                     Text(
                       transaction.note,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: isDeleted ? Colors.white60 : Colors.white,
                         fontWeight: FontWeight.w600,
                         fontSize: 15,
+                        decoration:
+                            isDeleted ? TextDecoration.lineThrough : null,
+                        decorationColor: AppTheme.errorColor,
+                        decorationThickness: 2,
                       ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      DateFormat('MMM d, y').format(transaction.date),
-                      style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 12,
-                      ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          DateFormat('MMM d, y').format(transaction.date),
+                          style: const TextStyle(
+                            color: Colors.white54,
+                            fontSize: 12,
+                          ),
+                        ),
+                        if (isDeleted)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppTheme.errorColor.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: const Text(
+                              'Deleted',
+                              style: TextStyle(
+                                color: AppTheme.errorColor,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        if (isEdited)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(5),
+                            onTap: () => showTransactionEditHistorySheet(
+                              context: context,
+                              title: 'Transaction Edit History',
+                              currentSnapshot: transaction.toHistorySnapshot(),
+                              editHistoryJson: transaction.editHistoryJson,
+                              extraFieldLabel: 'Cashback',
+                              extraFieldKey: 'cashbackAmount',
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppTheme.accentColor
+                                    .withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(5),
+                                border: Border.all(
+                                  color: AppTheme.accentColor
+                                      .withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.history_rounded,
+                                    size: 11,
+                                    color: AppTheme.accentColor,
+                                  ),
+                                  SizedBox(width: 3),
+                                  Text(
+                                    'Edited',
+                                    style: TextStyle(
+                                      color: AppTheme.accentColor,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                    if (hasCashback) ...[
+                    if (hasCashback && !isDeleted) ...[
                       const SizedBox(height: 5),
                       Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
                           color: (cbReceived ? Colors.green : Colors.orange)
-                              .withOpacity(0.15),
+                              .withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Row(
@@ -795,13 +880,19 @@ class _CardDetailScreenState extends ConsumerState<CardDetailScreen> {
                   Text(
                     '${isCredit ? "+" : "-"}${_formatCurrency(transaction.amount, decimals: transaction.amount % 1 == 0 ? 0 : 2)}',
                     style: TextStyle(
-                      color: isCredit ? Colors.greenAccent : Colors.redAccent,
+                      color: isDeleted
+                          ? Colors.white54
+                          : (isCredit ? Colors.greenAccent : Colors.redAccent),
                       fontWeight: FontWeight.bold,
                       fontSize: 15,
+                      decoration:
+                          isDeleted ? TextDecoration.lineThrough : null,
+                      decorationColor: AppTheme.errorColor,
+                      decorationThickness: 2,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                  if (hasCashback) ...[
+                  if (hasCashback && !isDeleted) ...[
                     const SizedBox(height: 4),
                     InkWell(
                       borderRadius: BorderRadius.circular(6),
@@ -815,6 +906,9 @@ class _CardDetailScreenState extends ConsumerState<CardDetailScreen> {
                           type: transaction.type,
                           cashbackAmount: transaction.cashbackAmount,
                           isCashbackReceived: !cbReceived,
+                          isDeleted: transaction.isDeleted,
+                          deletedAt: transaction.deletedAt,
+                          editHistoryJson: transaction.editHistoryJson,
                         );
                         await ref
                             .read(transactionRepositoryProvider)
@@ -858,6 +952,7 @@ class _CardDetailScreenState extends ConsumerState<CardDetailScreen> {
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -876,64 +971,143 @@ class _CardDetailScreenState extends ConsumerState<CardDetailScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              leading: const Icon(Icons.edit, color: Colors.white),
-              title: const Text(
-                'Edit Transaction',
-                style: TextStyle(color: Colors.white),
+            if (transaction.wasEdited)
+              ListTile(
+                leading: const Icon(Icons.history_rounded,
+                    color: AppTheme.accentColor),
+                title: const Text(
+                  'View Edit History',
+                  style: TextStyle(color: AppTheme.accentColor),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  showTransactionEditHistorySheet(
+                    context: context,
+                    title: 'Transaction Edit History',
+                    currentSnapshot: transaction.toHistorySnapshot(),
+                    editHistoryJson: transaction.editHistoryJson,
+                    extraFieldLabel: 'Cashback',
+                    extraFieldKey: 'cashbackAmount',
+                  );
+                },
               ),
-              onTap: () {
-                Navigator.pop(context);
-                _showAddTransactionSheet(
-                  context,
-                  card,
-                  transactionToEdit: transaction,
-                );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.delete, color: Colors.red),
-              title: const Text(
-                'Delete Transaction',
-                style: TextStyle(color: Colors.red),
+            if (!transaction.isDeleted) ...[
+              ListTile(
+                leading: const Icon(Icons.edit, color: Colors.white),
+                title: const Text(
+                  'Edit Transaction',
+                  style: TextStyle(color: Colors.white),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  _showAddTransactionSheet(
+                    context,
+                    card,
+                    transactionToEdit: transaction,
+                  );
+                },
               ),
-              onTap: () async {
-                Navigator.pop(context);
-                final confirm = await showDialog<bool>(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    backgroundColor: const Color(0xFF1E1E1E),
-                    title: const Text(
-                      'Delete Transaction?',
-                      style: TextStyle(color: Colors.white),
-                    ),
-                    content: const Text(
-                      'Are you sure you want to delete this transaction?',
-                      style: TextStyle(color: Colors.white70),
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        child: const Text('Cancel'),
+              ListTile(
+                leading: const Icon(Icons.delete, color: Colors.red),
+                title: const Text(
+                  'Delete Transaction',
+                  style: TextStyle(color: Colors.red),
+                ),
+                onTap: () async {
+                  Navigator.pop(context);
+                  final confirm = await showDialog<bool>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      backgroundColor: const Color(0xFF1E1E1E),
+                      title: const Text(
+                        'Delete Transaction?',
+                        style: TextStyle(color: Colors.white),
                       ),
-                      TextButton(
-                        onPressed: () => Navigator.pop(context, true),
-                        style:
-                            TextButton.styleFrom(foregroundColor: Colors.red),
-                        child: const Text('Delete'),
+                      content: const Text(
+                        'It will remain visible with a cross line so you know what was here, and will NOT be counted in totals.',
+                        style: TextStyle(color: Colors.white70),
                       ),
-                    ],
-                  ),
-                );
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context, false),
+                          child: const Text('Cancel'),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.pop(context, true),
+                          style:
+                              TextButton.styleFrom(foregroundColor: Colors.red),
+                          child: const Text('Delete'),
+                        ),
+                      ],
+                    ),
+                  );
 
-                if (confirm == true) {
+                  if (confirm == true) {
+                    final softDeleted = TransactionModel(
+                      id: transaction.id,
+                      cardId: transaction.cardId,
+                      amount: transaction.amount,
+                      date: transaction.date,
+                      note: transaction.note,
+                      type: transaction.type,
+                      cashbackAmount: transaction.cashbackAmount,
+                      isCashbackReceived: transaction.isCashbackReceived,
+                      isDeleted: true,
+                      deletedAt: DateTime.now(),
+                      editHistoryJson: transaction.editHistoryJson,
+                    );
+                    await ref
+                        .read(transactionRepositoryProvider)
+                        .updateTransaction(softDeleted);
+                    ref.invalidate(transactionsProvider(card.id));
+                  }
+                },
+              ),
+            ] else ...[
+              ListTile(
+                leading: const Icon(Icons.restore_rounded,
+                    color: AppTheme.mintBright),
+                title: const Text(
+                  'Restore Transaction',
+                  style: TextStyle(color: AppTheme.mintBright),
+                ),
+                onTap: () async {
+                  Navigator.pop(context);
+                  final restored = TransactionModel(
+                    id: transaction.id,
+                    cardId: transaction.cardId,
+                    amount: transaction.amount,
+                    date: transaction.date,
+                    note: transaction.note,
+                    type: transaction.type,
+                    cashbackAmount: transaction.cashbackAmount,
+                    isCashbackReceived: transaction.isCashbackReceived,
+                    isDeleted: false,
+                    deletedAt: null,
+                    editHistoryJson: transaction.editHistoryJson,
+                  );
+                  await ref
+                      .read(transactionRepositoryProvider)
+                      .updateTransaction(restored);
+                  ref.invalidate(transactionsProvider(card.id));
+                },
+              ),
+              ListTile(
+                leading:
+                    const Icon(Icons.delete_forever, color: Colors.redAccent),
+                title: const Text(
+                  'Delete Permanently',
+                  style: TextStyle(color: Colors.redAccent),
+                ),
+                onTap: () async {
+                  Navigator.pop(context);
                   await ref
                       .read(transactionRepositoryProvider)
                       .deleteTransaction(transaction.id);
                   ref.invalidate(transactionsProvider(card.id));
-                }
-              },
-            ),
+                },
+              ),
+            ],
           ],
         ),
       ),
@@ -1227,6 +1401,26 @@ class _CardDetailScreenState extends ConsumerState<CardDetailScreen> {
                               }
                             }
 
+                            String? updatedHistory =
+                                transactionToEdit?.editHistoryJson;
+                            if (transactionToEdit != null) {
+                              final changed =
+                                  transactionToEdit.amount != amount ||
+                                      transactionToEdit.note != note ||
+                                      transactionToEdit.type != selectedType ||
+                                      transactionToEdit.date != selectedDate ||
+                                      (transactionToEdit.cashbackAmount ?? 0) !=
+                                          (cashbackAmount ?? 0);
+                              if (changed) {
+                                updatedHistory = appendEditHistory(
+                                  transactionToEdit.editHistoryJson,
+                                  transactionToEdit.toHistorySnapshot(
+                                    editedAt: DateTime.now(),
+                                  ),
+                                );
+                              }
+                            }
+
                             final transaction = TransactionModel(
                               id: transactionToEdit?.id,
                               cardId: card.id,
@@ -1238,6 +1432,9 @@ class _CardDetailScreenState extends ConsumerState<CardDetailScreen> {
                               isCashbackReceived:
                                   transactionToEdit?.isCashbackReceived ??
                                       false,
+                              isDeleted: transactionToEdit?.isDeleted ?? false,
+                              deletedAt: transactionToEdit?.deletedAt,
+                              editHistoryJson: updatedHistory,
                             );
 
                             if (transactionToEdit == null) {

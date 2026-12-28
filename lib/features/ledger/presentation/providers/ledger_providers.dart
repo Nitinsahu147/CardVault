@@ -85,7 +85,10 @@ final customerSummariesProvider = Provider<List<CustomerLedgerSummary>>((ref) {
   final repo = ref.watch(ledgerRepositoryProvider);
 
   return customers.map((customer) {
-    final txs = repo.getTransactionsForCustomer(customer.id);
+    final txs = repo
+        .getTransactionsForCustomer(customer.id)
+        .where((tx) => !tx.isDeleted)
+        .toList();
     double gave = 0;
     double got = 0;
     for (var tx in txs) {
@@ -199,10 +202,12 @@ List<LedgerEntryWithBalance> computeRunningBalances(
   double running = 0;
   final result = <LedgerEntryWithBalance>[];
   for (var tx in ascending) {
-    if (tx.type == LedgerTransactionType.gave) {
-      running += tx.amount;
-    } else {
-      running -= tx.amount;
+    if (!tx.isDeleted) {
+      if (tx.type == LedgerTransactionType.gave) {
+        running += tx.amount;
+      } else {
+        running -= tx.amount;
+      }
     }
     result.add(LedgerEntryWithBalance(tx: tx, runningBalance: running));
   }

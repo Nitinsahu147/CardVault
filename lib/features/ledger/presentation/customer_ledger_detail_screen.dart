@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../../../core/export/pdf_statement_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/crimson_atmosphere.dart';
+import '../../../../core/widgets/edit_history_sheet.dart';
 import '../data/ledger_repository.dart';
 import '../domain/ledger_models.dart';
 import 'ledger_screen.dart';
@@ -287,7 +288,7 @@ class _CustomerLedgerDetailScreenState
         data: (transactions) {
           double totalGave = 0;
           double totalGot = 0;
-          for (var tx in transactions) {
+          for (var tx in transactions.where((e) => !e.isDeleted)) {
             if (tx.type == LedgerTransactionType.gave) {
               totalGave += tx.amount;
             } else {
@@ -609,18 +610,22 @@ class _CustomerLedgerDetailScreenState
     final runIsDue = runBal > 0.005;
     final runIsAdv = runBal < -0.005;
     final isHighlighted = _activeHighlightId == tx.id;
+    final isDeleted = tx.isDeleted;
+    final isEdited = tx.wasEdited;
     final itemKey = _entryKeys.putIfAbsent(tx.id, () => GlobalKey());
 
-    Widget cardContent = Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
+    Widget cardContent = Opacity(
+      opacity: isDeleted ? 0.52 : 1.0,
+      child: Material(
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(14),
-        onTap: () => _showEntryOptions(context, ref, liveCustomer.id, tx),
-        onLongPress: () => _showEntryOptions(context, ref, liveCustomer.id, tx),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          child: Row(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => _showEntryOptions(context, ref, liveCustomer.id, tx),
+          onLongPress: () => _showEntryOptions(context, ref, liveCustomer.id, tx),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            child: Row(
               children: [
                 // Entry note, date, running balance
                 Expanded(
@@ -632,10 +637,14 @@ class _CustomerLedgerDetailScreenState
                         tx.note.isEmpty
                             ? (isGave ? 'You Gave' : 'You Got')
                             : tx.note,
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: isDeleted ? Colors.white60 : Colors.white,
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
+                          decoration:
+                              isDeleted ? TextDecoration.lineThrough : null,
+                          decorationColor: AppTheme.errorColor,
+                          decorationThickness: 2,
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -653,36 +662,57 @@ class _CustomerLedgerDetailScreenState
                         spacing: 6,
                         runSpacing: 4,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: (runIsDue
-                                      ? Colors.redAccent
+                          if (isDeleted)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color:
+                                    AppTheme.errorColor.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: const Text(
+                                'Deleted',
+                                style: TextStyle(
+                                  color: AppTheme.errorColor,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            )
+                          else
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: (runIsDue
+                                        ? Colors.redAccent
+                                        : (runIsAdv
+                                            ? AppTheme.successColor
+                                            : Colors.white38))
+                                    .withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                runIsDue
+                                    ? 'Bal: ${_formatCurrency(runBal, decimals: runBal % 1 == 0 ? 0 : 2)} Due'
+                                    : runIsAdv
+                                        ? 'Bal: ${_formatCurrency(runBal.abs(), decimals: runBal.abs() % 1 == 0 ? 0 : 2)} Adv'
+                                        : 'Settled',
+                                style: TextStyle(
+                                  color: runIsDue
+                                      ? const Color(0xFFFF8A8A)
                                       : (runIsAdv
-                                          ? AppTheme.successColor
-                                          : Colors.white38))
-                                  .withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(5),
-                            ),
-                            child: Text(
-                              runIsDue
-                                  ? 'Bal: ${_formatCurrency(runBal, decimals: runBal % 1 == 0 ? 0 : 2)} Due'
-                                  : runIsAdv
-                                      ? 'Bal: ${_formatCurrency(runBal.abs(), decimals: runBal.abs() % 1 == 0 ? 0 : 2)} Adv'
-                                      : 'Settled',
-                              style: TextStyle(
-                                color: runIsDue
-                                    ? const Color(0xFFFF8A8A)
-                                    : (runIsAdv
-                                        ? Colors.greenAccent
-                                        : Colors.white60),
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
+                                          ? Colors.greenAccent
+                                          : Colors.white60),
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                          ),
-                          if (isGave && (tx.earnedAmount ?? 0) > 0)
+                          if (!isDeleted &&
+                              isGave &&
+                              (tx.earnedAmount ?? 0) > 0)
                             Container(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 6, vertical: 2),
@@ -696,6 +726,50 @@ class _CustomerLedgerDetailScreenState
                                   color: Colors.amberAccent,
                                   fontSize: 10,
                                   fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          if (isEdited)
+                            InkWell(
+                              borderRadius: BorderRadius.circular(5),
+                              onTap: () => showTransactionEditHistorySheet(
+                                context: context,
+                                title: 'Entry Edit History',
+                                currentSnapshot: tx.toHistorySnapshot(),
+                                editHistoryJson: tx.editHistoryJson,
+                                extraFieldLabel: 'Earned',
+                                extraFieldKey: 'earnedAmount',
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.accentColor
+                                      .withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(
+                                    color: AppTheme.accentColor
+                                        .withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.history_rounded,
+                                      size: 11,
+                                      color: AppTheme.accentColor,
+                                    ),
+                                    SizedBox(width: 3),
+                                    Text(
+                                      'Edited',
+                                      style: TextStyle(
+                                        color: AppTheme.accentColor,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -713,7 +787,10 @@ class _CustomerLedgerDetailScreenState
                           padding: const EdgeInsets.symmetric(
                               horizontal: 4, vertical: 6),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFDC2626).withOpacity(0.1),
+                            color: isDeleted
+                                ? Colors.white.withValues(alpha: 0.05)
+                                : const Color(0xFFDC2626)
+                                    .withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: FittedBox(
@@ -724,11 +801,20 @@ class _CustomerLedgerDetailScreenState
                                 tx.amount,
                                 decimals: tx.amount % 1 == 0 ? 0 : 2,
                               ),
-                              style: const TextStyle(
-                                color: Color(0xFFFF6B6B),
+                              style: TextStyle(
+                                color: isDeleted
+                                    ? Colors.white54
+                                    : const Color(0xFFFF6B6B),
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
-                                fontFeatures: [FontFeature.tabularFigures()],
+                                decoration: isDeleted
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                                decorationColor: AppTheme.errorColor,
+                                decorationThickness: 2,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
                               ),
                             ),
                           ),
@@ -745,7 +831,10 @@ class _CustomerLedgerDetailScreenState
                           padding: const EdgeInsets.symmetric(
                               horizontal: 4, vertical: 6),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF16A34A).withOpacity(0.1),
+                            color: isDeleted
+                                ? Colors.white.withValues(alpha: 0.05)
+                                : const Color(0xFF16A34A)
+                                    .withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: FittedBox(
@@ -756,11 +845,20 @@ class _CustomerLedgerDetailScreenState
                                 tx.amount,
                                 decimals: tx.amount % 1 == 0 ? 0 : 2,
                               ),
-                              style: const TextStyle(
-                                color: AppTheme.successColor,
+                              style: TextStyle(
+                                color: isDeleted
+                                    ? Colors.white54
+                                    : AppTheme.successColor,
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
-                                fontFeatures: [FontFeature.tabularFigures()],
+                                decoration: isDeleted
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                                decorationColor: AppTheme.errorColor,
+                                decorationThickness: 2,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
                               ),
                             ),
                           ),
@@ -771,7 +869,8 @@ class _CustomerLedgerDetailScreenState
             ),
           ),
         ),
-      );
+      ),
+    );
 
     if (isHighlighted) {
       return AnimatedBuilder(
@@ -836,64 +935,130 @@ class _CustomerLedgerDetailScreenState
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              leading: const Icon(Icons.edit, color: Colors.white),
-              title: const Text(
-                'Edit Entry',
-                style: TextStyle(color: Colors.white),
+            if (tx.wasEdited)
+              ListTile(
+                leading: const Icon(Icons.history_rounded,
+                    color: AppTheme.accentColor),
+                title: const Text(
+                  'View Edit History',
+                  style: TextStyle(color: AppTheme.accentColor),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  showTransactionEditHistorySheet(
+                    context: context,
+                    title: 'Entry Edit History',
+                    currentSnapshot: tx.toHistorySnapshot(),
+                    editHistoryJson: tx.editHistoryJson,
+                    extraFieldLabel: 'Earned',
+                    extraFieldKey: 'earnedAmount',
+                  );
+                },
               ),
-              onTap: () {
-                Navigator.pop(sheetContext);
-                _showAddEditEntrySheet(
-                  context,
-                  ref,
-                  customerId,
-                  initialType: tx.type,
-                  txToEdit: tx,
-                );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.delete, color: Colors.red),
-              title: const Text(
-                'Delete Entry',
-                style: TextStyle(color: Colors.red),
+            if (!tx.isDeleted) ...[
+              ListTile(
+                leading: const Icon(Icons.edit, color: Colors.white),
+                title: const Text(
+                  'Edit Entry',
+                  style: TextStyle(color: Colors.white),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _showAddEditEntrySheet(
+                    context,
+                    ref,
+                    customerId,
+                    initialType: tx.type,
+                    txToEdit: tx,
+                  );
+                },
               ),
-              onTap: () async {
-                Navigator.pop(sheetContext);
-                final confirm = await showDialog<bool>(
-                  context: context,
-                  builder: (dialogContext) => AlertDialog(
-                    backgroundColor: const Color(0xFF1E1E1E),
-                    title: const Text(
-                      'Delete Entry?',
-                      style: TextStyle(color: Colors.white),
-                    ),
-                    content: const Text(
-                      'Are you sure you want to delete this entry?',
-                      style: TextStyle(color: Colors.white70),
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(dialogContext, false),
-                        child: const Text('Cancel'),
+              ListTile(
+                leading: const Icon(Icons.delete, color: Colors.red),
+                title: const Text(
+                  'Delete Entry',
+                  style: TextStyle(color: Colors.red),
+                ),
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  final confirm = await showDialog<bool>(
+                    context: context,
+                    builder: (dialogContext) => AlertDialog(
+                      backgroundColor: const Color(0xFF1E1E1E),
+                      title: const Text(
+                        'Delete Entry?',
+                        style: TextStyle(color: Colors.white),
                       ),
-                      TextButton(
-                        onPressed: () => Navigator.pop(dialogContext, true),
-                        style:
-                            TextButton.styleFrom(foregroundColor: Colors.red),
-                        child: const Text('Delete'),
+                      content: const Text(
+                        'It will stay visible with a cross line so you know what was here, and will NOT count in totals.',
+                        style: TextStyle(color: Colors.white70),
                       ),
-                    ],
-                  ),
-                );
-                if (confirm == true) {
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialogContext, false),
+                          child: const Text('Cancel'),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialogContext, true),
+                          style:
+                              TextButton.styleFrom(foregroundColor: Colors.red),
+                          child: const Text('Delete'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (confirm == true) {
+                    await ref.read(ledgerRepositoryProvider).updateTransaction(
+                          tx.copyWith(
+                            isDeleted: true,
+                            deletedAt: DateTime.now(),
+                          ),
+                        );
+                  }
+                },
+              ),
+            ] else ...[
+              ListTile(
+                leading: const Icon(Icons.restore_rounded,
+                    color: AppTheme.mintBright),
+                title: const Text(
+                  'Restore Entry',
+                  style: TextStyle(color: AppTheme.mintBright),
+                ),
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  await ref.read(ledgerRepositoryProvider).updateTransaction(
+                        LedgerTransactionModel(
+                          id: tx.id,
+                          customerId: tx.customerId,
+                          amount: tx.amount,
+                          type: tx.type,
+                          note: tx.note,
+                          date: tx.date,
+                          createdAt: tx.createdAt,
+                          earnedAmount: tx.earnedAmount,
+                          isDeleted: false,
+                          deletedAt: null,
+                          editHistoryJson: tx.editHistoryJson,
+                        ),
+                      );
+                },
+              ),
+              ListTile(
+                leading:
+                    const Icon(Icons.delete_forever, color: Colors.redAccent),
+                title: const Text(
+                  'Delete Permanently',
+                  style: TextStyle(color: Colors.redAccent),
+                ),
+                onTap: () async {
+                  Navigator.pop(sheetContext);
                   await ref
                       .read(ledgerRepositoryProvider)
                       .deleteTransaction(tx.id);
-                }
-              },
-            ),
+                },
+              ),
+            ],
           ],
         ),
       ),
@@ -1148,19 +1313,42 @@ class _CustomerLedgerDetailScreenState
                                   ? parsedEarned
                                   : null;
 
+                          final resolvedNote = note.isEmpty
+                              ? (selectedType == LedgerTransactionType.gave
+                                  ? 'You Gave'
+                                  : 'You Got')
+                              : note;
+
+                          String? updatedHistory = txToEdit?.editHistoryJson;
+                          if (txToEdit != null) {
+                            final changed = txToEdit.amount != amount ||
+                                txToEdit.type != selectedType ||
+                                txToEdit.note != resolvedNote ||
+                                txToEdit.date != selectedDate ||
+                                (txToEdit.earnedAmount ?? 0) !=
+                                    (earnedAmount ?? 0);
+                            if (changed) {
+                              updatedHistory = appendEditHistory(
+                                txToEdit.editHistoryJson,
+                                txToEdit.toHistorySnapshot(
+                                  editedAt: DateTime.now(),
+                                ),
+                              );
+                            }
+                          }
+
                           final tx = LedgerTransactionModel(
                             id: txToEdit?.id,
                             customerId: customerId,
                             amount: amount,
                             type: selectedType,
-                            note: note.isEmpty
-                                ? (selectedType == LedgerTransactionType.gave
-                                    ? 'You Gave'
-                                    : 'You Got')
-                                : note,
+                            note: resolvedNote,
                             date: selectedDate,
                             createdAt: txToEdit?.createdAt ?? DateTime.now(),
                             earnedAmount: earnedAmount,
+                            isDeleted: txToEdit?.isDeleted ?? false,
+                            deletedAt: txToEdit?.deletedAt,
+                            editHistoryJson: updatedHistory,
                           );
 
                           final repo = ref.read(ledgerRepositoryProvider);

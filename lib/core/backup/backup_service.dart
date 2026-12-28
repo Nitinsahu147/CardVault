@@ -14,99 +14,234 @@ import 'package:card_vault/features/transactions/domain/transaction_model.dart';
 class BackupService {
   static const _backupExtension = 'cvbackup';
 
-  // --- Export Data ---
-  static Future<void> exportData(BuildContext context, String password) async {
-    try {
-      final cardBox = HiveStorage.cardBox;
-      final transactionBox = HiveStorage.transactionBox;
+  /// Builds a structured map of all local Hive boxes.
+  /// Shared by both manual `.cvbackup` export and E2EE Google Drive auto-backup.
+  static Map<String, dynamic> buildBackupPayload({
+    bool includeSensitiveSecrets = true,
+  }) {
+    final cardsJson = HiveStorage.cardBox.values.map((card) {
+      return {
+        'id': card.id,
+        'bankName': card.bankName,
+        'holderName': card.holderName,
+        'cardNumber': card.cardNumber,
+        'expiryDate': card.expiryDate,
+        'cvv': includeSensitiveSecrets ? card.cvv : '',
+        'cardType': card.cardType.index,
+        'subCategory': card.subCategory,
+        'creditLimit': card.creditLimit,
+        'colorIndex': card.colorIndex,
+        'usageCount': card.usageCount,
+        'createdAt': card.createdAt.toIso8601String(),
+        'offersCashback': card.offersCashback,
+      };
+    }).toList();
+
+    final transactionsJson = HiveStorage.transactionBox.values.map((tx) {
+      return {
+        'id': tx.id,
+        'cardId': tx.cardId,
+        'amount': tx.amount,
+        'date': tx.date.toIso8601String(),
+        'note': tx.note,
+        'type': tx.type.index,
+        'cashbackAmount': tx.cashbackAmount,
+        'isCashbackReceived': tx.isCashbackReceived,
+        'isDeleted': tx.isDeleted,
+        'deletedAt': tx.deletedAt?.toIso8601String(),
+        'editHistoryJson': tx.editHistoryJson,
+      };
+    }).toList();
+
+    final bankAccountsJson = HiveStorage.bankAccountBox.values.map((bank) {
+      return {
+        'id': bank.id,
+        'bankName': bank.bankName,
+        'holderName': bank.holderName,
+        'accountNumber': bank.accountNumber,
+        'ifscCode': bank.ifscCode,
+        'netBankingId': bank.netBankingId,
+        'netBankingPassword':
+            includeSensitiveSecrets ? bank.netBankingPassword : '',
+        'branchName': bank.branchName,
+        'notes': bank.notes,
+        'colorIndex': bank.colorIndex,
+        'createdAt': bank.createdAt.toIso8601String(),
+      };
+    }).toList();
+
+    final ledgerCustomersJson =
+        HiveStorage.ledgerCustomerBox.values.map((customer) {
+      return {
+        'id': customer.id,
+        'name': customer.name,
+        'phone': customer.phone,
+        'note': customer.note,
+        'createdAt': customer.createdAt.toIso8601String(),
+      };
+    }).toList();
+
+    final ledgerTransactionsJson =
+        HiveStorage.ledgerTransactionBox.values.map((tx) {
+      return {
+        'id': tx.id,
+        'customerId': tx.customerId,
+        'amount': tx.amount,
+        'type': tx.type.index,
+        'note': tx.note,
+        'date': tx.date.toIso8601String(),
+        'createdAt': tx.createdAt.toIso8601String(),
+        'earnedAmount': tx.earnedAmount,
+        'isDeleted': tx.isDeleted,
+        'deletedAt': tx.deletedAt?.toIso8601String(),
+        'editHistoryJson': tx.editHistoryJson,
+      };
+    }).toList();
+
+    return {
+      'version': 3,
+      'timestamp': DateTime.now().toIso8601String(),
+      'cards': cardsJson,
+      'transactions': transactionsJson,
+      'bankAccounts': bankAccountsJson,
+      'ledgerCustomers': ledgerCustomersJson,
+      'ledgerTransactions': ledgerTransactionsJson,
+    };
+  }
+
+  /// Restores data from a decoded backup map (supports v1, v2, and v3).
+  static Future<int> restoreFromMap(Map<String, dynamic> data) async {
+    final version = data['version'];
+    if (version != 1 && version != 2 && version != 3) {
+      throw 'Unsupported backup version: $version';
+    }
+
+    final cardBox = HiveStorage.cardBox;
+    final transactionBox = HiveStorage.transactionBox;
+
+    await cardBox.clear();
+    await transactionBox.clear();
+
+    final List cards = data['cards'] ?? [];
+    for (var c in cards) {
+      final card = CardModel(
+        id: c['id'],
+        bankName: c['bankName'],
+        holderName: c['holderName'],
+        cardNumber: c['cardNumber'],
+        expiryDate: c['expiryDate'],
+        cvv: c['cvv'] ?? '',
+        cardType: CardType.values[c['cardType']],
+        subCategory: c['subCategory'] ?? 'Other',
+        creditLimit: (c['creditLimit'] as num?)?.toDouble(),
+        colorIndex: c['colorIndex'] ?? 0,
+        usageCount: c['usageCount'] ?? 0,
+        createdAt: c['createdAt'] != null
+            ? DateTime.tryParse(c['createdAt'])
+            : null,
+        offersCashback: c['offersCashback'] ?? false,
+      );
+      await cardBox.put(card.id, card);
+    }
+
+    final List transactions = data['transactions'] ?? [];
+    for (var t in transactions) {
+      final tx = TransactionModel(
+        id: t['id'],
+        cardId: t['cardId'],
+        amount: (t['amount'] as num).toDouble(),
+        date: DateTime.parse(t['date']),
+        note: t['note'] ?? '',
+        type: TransactionType.values[t['type']],
+        cashbackAmount: (t['cashbackAmount'] as num?)?.toDouble(),
+        isCashbackReceived: t['isCashbackReceived'],
+        isDeleted: (t['isDeleted'] as bool?) ?? false,
+        deletedAt: t['deletedAt'] != null
+            ? DateTime.tryParse(t['deletedAt'])
+            : null,
+        editHistoryJson: t['editHistoryJson'] as String?,
+      );
+      await transactionBox.put(tx.id, tx);
+    }
+
+    if (version >= 2) {
       final bankAccountBox = HiveStorage.bankAccountBox;
       final ledgerCustomerBox = HiveStorage.ledgerCustomerBox;
       final ledgerTransactionBox = HiveStorage.ledgerTransactionBox;
 
-      final List<Map<String, dynamic>> cardsJson = cardBox.values.map((card) {
-        return {
-          'id': card.id,
-          'bankName': card.bankName,
-          'holderName': card.holderName,
-          'cardNumber': card.cardNumber,
-          'expiryDate': card.expiryDate,
-          'cvv': card.cvv,
-          'cardType': card.cardType.index,
-          'subCategory': card.subCategory,
-          'creditLimit': card.creditLimit,
-          'colorIndex': card.colorIndex,
-          'usageCount': card.usageCount,
-          'createdAt': card.createdAt.toIso8601String(),
-          'offersCashback': card.offersCashback,
-        };
-      }).toList();
+      if (data.containsKey('bankAccounts')) {
+        await bankAccountBox.clear();
+        final List banks = data['bankAccounts'] ?? [];
+        for (var b in banks) {
+          final bank = BankAccountModel(
+            id: b['id'],
+            bankName: b['bankName'] ?? '',
+            holderName: b['holderName'] ?? '',
+            accountNumber: b['accountNumber'] ?? '',
+            ifscCode: b['ifscCode'] ?? '',
+            netBankingId: b['netBankingId'] ?? '',
+            netBankingPassword: b['netBankingPassword'] ?? '',
+            branchName: b['branchName'],
+            notes: b['notes'],
+            colorIndex: b['colorIndex'] ?? 0,
+            createdAt: b['createdAt'] != null
+                ? DateTime.tryParse(b['createdAt'])
+                : null,
+          );
+          await bankAccountBox.put(bank.id, bank);
+        }
+      }
 
-      final List<Map<String, dynamic>> transactionsJson =
-          transactionBox.values.map((tx) {
-        return {
-          'id': tx.id,
-          'cardId': tx.cardId,
-          'amount': tx.amount,
-          'date': tx.date.toIso8601String(),
-          'note': tx.note,
-          'type': tx.type.index,
-          'cashbackAmount': tx.cashbackAmount,
-          'isCashbackReceived': tx.isCashbackReceived,
-        };
-      }).toList();
+      if (data.containsKey('ledgerCustomers')) {
+        await ledgerCustomerBox.clear();
+        final List customers = data['ledgerCustomers'] ?? [];
+        for (var c in customers) {
+          final customer = LedgerCustomerModel(
+            id: c['id'],
+            name: c['name'] ?? '',
+            phone: c['phone'],
+            note: c['note'],
+            createdAt: c['createdAt'] != null
+                ? DateTime.tryParse(c['createdAt'])
+                : null,
+          );
+          await ledgerCustomerBox.put(customer.id, customer);
+        }
+      }
 
-      final List<Map<String, dynamic>> bankAccountsJson =
-          bankAccountBox.values.map((bank) {
-        return {
-          'id': bank.id,
-          'bankName': bank.bankName,
-          'holderName': bank.holderName,
-          'accountNumber': bank.accountNumber,
-          'ifscCode': bank.ifscCode,
-          'netBankingId': bank.netBankingId,
-          'netBankingPassword': bank.netBankingPassword,
-          'branchName': bank.branchName,
-          'notes': bank.notes,
-          'colorIndex': bank.colorIndex,
-          'createdAt': bank.createdAt.toIso8601String(),
-        };
-      }).toList();
+      if (data.containsKey('ledgerTransactions')) {
+        await ledgerTransactionBox.clear();
+        final List ledgerTxs = data['ledgerTransactions'] ?? [];
+        for (var t in ledgerTxs) {
+          final tx = LedgerTransactionModel(
+            id: t['id'],
+            customerId: t['customerId'] ?? '',
+            amount: (t['amount'] as num).toDouble(),
+            type: LedgerTransactionType.values[t['type'] ?? 0],
+            note: t['note'] ?? '',
+            date: DateTime.parse(t['date']),
+            createdAt: t['createdAt'] != null
+                ? DateTime.tryParse(t['createdAt'])
+                : null,
+            earnedAmount: (t['earnedAmount'] as num?)?.toDouble(),
+            isDeleted: (t['isDeleted'] as bool?) ?? false,
+            deletedAt: t['deletedAt'] != null
+                ? DateTime.tryParse(t['deletedAt'])
+                : null,
+            editHistoryJson: t['editHistoryJson'] as String?,
+          );
+          await ledgerTransactionBox.put(tx.id, tx);
+        }
+      }
+    }
 
-      final List<Map<String, dynamic>> ledgerCustomersJson =
-          ledgerCustomerBox.values.map((customer) {
-        return {
-          'id': customer.id,
-          'name': customer.name,
-          'phone': customer.phone,
-          'note': customer.note,
-          'createdAt': customer.createdAt.toIso8601String(),
-        };
-      }).toList();
+    return version as int;
+  }
 
-      final List<Map<String, dynamic>> ledgerTransactionsJson =
-          ledgerTransactionBox.values.map((tx) {
-        return {
-          'id': tx.id,
-          'customerId': tx.customerId,
-          'amount': tx.amount,
-          'type': tx.type.index,
-          'note': tx.note,
-          'date': tx.date.toIso8601String(),
-          'createdAt': tx.createdAt.toIso8601String(),
-          'earnedAmount': tx.earnedAmount,
-        };
-      }).toList();
-
-      final fullData = {
-        'version': 2,
-        'timestamp': DateTime.now().toIso8601String(),
-        'cards': cardsJson,
-        'transactions': transactionsJson,
-        'bankAccounts': bankAccountsJson,
-        'ledgerCustomers': ledgerCustomersJson,
-        'ledgerTransactions': ledgerTransactionsJson,
-      };
-
+  // --- Manual Export Data ---
+  static Future<void> exportData(BuildContext context, String password) async {
+    try {
+      final fullData = buildBackupPayload(includeSensitiveSecrets: true);
       final jsonString = jsonEncode(fullData);
 
       final key = encrypt.Key.fromUtf8(password.padRight(32).substring(0, 32));
@@ -139,7 +274,7 @@ class BackupService {
               style: TextStyle(color: Colors.white),
             ),
             content: const Text(
-              'Backup successful! Includes Cards, Bank Details, Ledger, and Earnings. Please remember the password for restore.',
+              'Backup successful! Includes Cards, Bank Details, Ledger, Earnings & Edit History. Please remember the password for restore.',
               style: TextStyle(color: Colors.white70),
             ),
             actions: [
@@ -163,7 +298,7 @@ class BackupService {
     }
   }
 
-  // --- Import Data ---
+  // --- Manual Import Data ---
   static Future<void> importData(BuildContext context, String password) async {
     try {
       FilePickerResult? result = await FilePicker.platform.pickFiles(
@@ -191,121 +326,9 @@ class BackupService {
       final encrypter = encrypt.Encrypter(encrypt.AES(key));
 
       final decrypted = encrypter.decrypt64(encryptedData, iv: iv);
-      final data = jsonDecode(decrypted);
+      final data = jsonDecode(decrypted) as Map<String, dynamic>;
 
-      final version = data['version'];
-      if (version != 1 && version != 2) {
-        throw 'Unsupported backup version';
-      }
-
-      final cardBox = HiveStorage.cardBox;
-      final transactionBox = HiveStorage.transactionBox;
-
-      await cardBox.clear();
-      await transactionBox.clear();
-
-      final List cards = data['cards'] ?? [];
-      for (var c in cards) {
-        final card = CardModel(
-          id: c['id'],
-          bankName: c['bankName'],
-          holderName: c['holderName'],
-          cardNumber: c['cardNumber'],
-          expiryDate: c['expiryDate'],
-          cvv: c['cvv'],
-          cardType: CardType.values[c['cardType']],
-          subCategory: c['subCategory'] ?? 'Other',
-          creditLimit: (c['creditLimit'] as num?)?.toDouble(),
-          colorIndex: c['colorIndex'] ?? 0,
-          usageCount: c['usageCount'] ?? 0,
-          createdAt: c['createdAt'] != null
-              ? DateTime.tryParse(c['createdAt'])
-              : null,
-          offersCashback: c['offersCashback'] ?? false,
-        );
-        await cardBox.put(card.id, card);
-      }
-
-      final List transactions = data['transactions'] ?? [];
-      for (var t in transactions) {
-        final tx = TransactionModel(
-          id: t['id'],
-          cardId: t['cardId'],
-          amount: (t['amount'] as num).toDouble(),
-          date: DateTime.parse(t['date']),
-          note: t['note'] ?? '',
-          type: TransactionType.values[t['type']],
-          cashbackAmount: (t['cashbackAmount'] as num?)?.toDouble(),
-          isCashbackReceived: t['isCashbackReceived'],
-        );
-        await transactionBox.put(tx.id, tx);
-      }
-
-      if (version == 2) {
-        final bankAccountBox = HiveStorage.bankAccountBox;
-        final ledgerCustomerBox = HiveStorage.ledgerCustomerBox;
-        final ledgerTransactionBox = HiveStorage.ledgerTransactionBox;
-
-        if (data.containsKey('bankAccounts')) {
-          await bankAccountBox.clear();
-          final List banks = data['bankAccounts'] ?? [];
-          for (var b in banks) {
-            final bank = BankAccountModel(
-              id: b['id'],
-              bankName: b['bankName'] ?? '',
-              holderName: b['holderName'] ?? '',
-              accountNumber: b['accountNumber'] ?? '',
-              ifscCode: b['ifscCode'] ?? '',
-              netBankingId: b['netBankingId'] ?? '',
-              netBankingPassword: b['netBankingPassword'] ?? '',
-              branchName: b['branchName'],
-              notes: b['notes'],
-              colorIndex: b['colorIndex'] ?? 0,
-              createdAt: b['createdAt'] != null
-                  ? DateTime.tryParse(b['createdAt'])
-                  : null,
-            );
-            await bankAccountBox.put(bank.id, bank);
-          }
-        }
-
-        if (data.containsKey('ledgerCustomers')) {
-          await ledgerCustomerBox.clear();
-          final List customers = data['ledgerCustomers'] ?? [];
-          for (var c in customers) {
-            final customer = LedgerCustomerModel(
-              id: c['id'],
-              name: c['name'] ?? '',
-              phone: c['phone'],
-              note: c['note'],
-              createdAt: c['createdAt'] != null
-                  ? DateTime.tryParse(c['createdAt'])
-                  : null,
-            );
-            await ledgerCustomerBox.put(customer.id, customer);
-          }
-        }
-
-        if (data.containsKey('ledgerTransactions')) {
-          await ledgerTransactionBox.clear();
-          final List ledgerTxs = data['ledgerTransactions'] ?? [];
-          for (var t in ledgerTxs) {
-            final tx = LedgerTransactionModel(
-              id: t['id'],
-              customerId: t['customerId'] ?? '',
-              amount: (t['amount'] as num).toDouble(),
-              type: LedgerTransactionType.values[t['type'] ?? 0],
-              note: t['note'] ?? '',
-              date: DateTime.parse(t['date']),
-              createdAt: t['createdAt'] != null
-                  ? DateTime.tryParse(t['createdAt'])
-                  : null,
-              earnedAmount: (t['earnedAmount'] as num?)?.toDouble(),
-            );
-            await ledgerTransactionBox.put(tx.id, tx);
-          }
-        }
-      }
+      final version = await restoreFromMap(data);
 
       if (context.mounted) {
         showDialog(

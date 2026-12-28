@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'core/cloud/google_drive_backup_service.dart';
 import 'core/storage/hive_storage.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/app_lock_wrapper.dart';
@@ -66,11 +67,13 @@ class _AppInitializerState extends State<AppInitializer> {
   }
 }
 
-class CardVaultApp extends StatelessWidget {
+class CardVaultApp extends ConsumerWidget {
   const CardVaultApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Initialize listener once WITHOUT rebuilding the entire MaterialApp on sync state changes
+    ref.read(cloudSyncProvider);
     return MaterialApp(
       title: 'VaultX',
       debugShowCheckedModeBanner: false,

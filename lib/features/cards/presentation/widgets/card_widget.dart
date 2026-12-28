@@ -1,20 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/widgets/bank_logo.dart';
-import '../../data/card_repository.dart';
 import '../../domain/card_model.dart';
-import '../card_stack_screen.dart';
 
-class CardWidget extends ConsumerWidget {
+class CardWidget extends StatelessWidget {
   final CardModel card;
   final bool enableBlur;
 
   const CardWidget({super.key, required this.card, this.enableBlur = true});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final colors = _getCardColors(card.colorIndex);
     return Container(
       height: 205,
@@ -32,17 +29,17 @@ class CardWidget extends ConsumerWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: colors.first.withValues(alpha: 0.34),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
+            color: colors.first.withValues(alpha: 0.28),
+            blurRadius: 12,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
-      child: _buildCardContent(context, ref),
+      child: _buildCardContent(context),
     );
   }
 
-  Widget _buildCardContent(BuildContext context, WidgetRef ref) {
+  Widget _buildCardContent(BuildContext context) {
     return Material(
       type: MaterialType.transparency,
       child: ClipRRect(
@@ -175,37 +172,31 @@ class CardWidget extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Consumer(builder: (context, ref, child) {
-                        return Container(
-                          padding: const EdgeInsets.all(6),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () {
+                          Clipboard.setData(
+                            ClipboardData(text: card.cardNumber),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Card number copied!'),
+                            ),
+                          );
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.all(7),
                           decoration: BoxDecoration(
                             color: Colors.white.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(10),
-                            onTap: () async {
-                              Clipboard.setData(
-                                ClipboardData(text: card.cardNumber),
-                              );
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Card number copied!'),
-                                ),
-                              );
-                              await ref
-                                  .read(cardRepositoryProvider)
-                                  .incrementUsageCount(card.id);
-                              ref.invalidate(cardsProvider);
-                            },
-                            child: const Icon(
-                              Icons.copy_rounded,
-                              color: Colors.white,
-                              size: 16,
-                            ),
+                          child: const Icon(
+                            Icons.copy_rounded,
+                            color: Colors.white,
+                            size: 16,
                           ),
-                        );
-                      }),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 18),

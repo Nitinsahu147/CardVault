@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../banks/presentation/bank_accounts_screen.dart';
@@ -82,53 +81,53 @@ class _MainShellScreenState extends State<MainShellScreen> {
     return Scaffold(
       backgroundColor: AppTheme.scaffoldBackgroundColor,
       extendBody: true,
-      body: PageView(
-        controller: _pageController,
-        onPageChanged: (index) {
-          FocusScope.of(context).unfocus();
-          setState(() => _selectedIndex = index);
-        },
-        children: _screens,
+      body: RepaintBoundary(
+        child: PageView(
+          controller: _pageController,
+          onPageChanged: (index) {
+            FocusScope.of(context).unfocus();
+            setState(() => _selectedIndex = index);
+          },
+          children: _screens,
+        ),
       ),
       bottomNavigationBar: SafeArea(
         top: false,
         minimum: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(34),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              height: 66,
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              decoration: BoxDecoration(
-                color: const Color(0xFF141417).withValues(alpha: 0.88),
-                borderRadius: BorderRadius.circular(34),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.11),
-                  width: 1,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.5),
-                    blurRadius: 24,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: List.generate(_navItems.length, (i) {
-                  final item = _navItems[i];
-                  final selected = i == _selectedIndex;
-                  return Expanded(
-                    child: _FloatingNavTab(
-                      item: item,
-                      selected: selected,
-                      onTap: () => _onTabSelected(i),
-                    ),
-                  );
-                }),
-              ),
+        child: Container(
+          height: 66,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xF519191E), Color(0xF7111114)],
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
             ),
+            borderRadius: BorderRadius.circular(34),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.12),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.45),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Row(
+            children: List.generate(_navItems.length, (i) {
+              final item = _navItems[i];
+              final selected = i == _selectedIndex;
+              return Expanded(
+                child: _FloatingNavTab(
+                  item: item,
+                  selected: selected,
+                  onTap: () => _onTabSelected(i),
+                ),
+              );
+            }),
           ),
         ),
       ),

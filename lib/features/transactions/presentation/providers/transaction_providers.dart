@@ -42,7 +42,7 @@ final grandTotalDebitProvider = Provider<AsyncValue<double>>((ref) {
     for (var card in cards.where((c) => c.cardType == CardType.credit)) {
       final transactions = repo.getTransactionsForCard(card.id);
       double spent = 0;
-      for (var t in transactions) {
+      for (var t in transactions.where((tx) => !tx.isDeleted)) {
         if (t.type == TransactionType.debit) spent += t.amount;
         if (t.type == TransactionType.credit) spent -= t.amount;
       }
@@ -63,7 +63,7 @@ final grandTotalAdvancePaidProvider = Provider<AsyncValue<double>>((ref) {
     for (var card in cards.where((c) => c.cardType == CardType.credit)) {
       final transactions = repo.getTransactionsForCard(card.id);
       double spent = 0;
-      for (var t in transactions) {
+      for (var t in transactions.where((tx) => !tx.isDeleted)) {
         if (t.type == TransactionType.debit) spent += t.amount;
         if (t.type == TransactionType.credit) spent -= t.amount;
       }
@@ -82,7 +82,7 @@ final grandTotalPendingCashbackProvider = Provider<AsyncValue<double>>((ref) {
     double total = 0;
     for (var card in cards.where((c) => c.cardType == CardType.credit)) {
       final transactions = repo.getTransactionsForCard(card.id);
-      for (var t in transactions) {
+      for (var t in transactions.where((tx) => !tx.isDeleted)) {
         if (t.cashbackAmount != null && t.isCashbackReceived != true) {
           total += t.cashbackAmount!;
         }
@@ -101,7 +101,7 @@ final debitCardsTotalSpentProvider = Provider<AsyncValue<double>>((ref) {
     double total = 0;
     for (var card in cards.where((c) => c.cardType == CardType.debit)) {
       final transactions = repo.getTransactionsForCard(card.id);
-      for (var t in transactions) {
+      for (var t in transactions.where((tx) => !tx.isDeleted)) {
         if (t.type == TransactionType.debit) total += t.amount;
       }
     }
@@ -118,7 +118,7 @@ final debitCardsTotalCreditedProvider = Provider<AsyncValue<double>>((ref) {
     double total = 0;
     for (var card in cards.where((c) => c.cardType == CardType.debit)) {
       final transactions = repo.getTransactionsForCard(card.id);
-      for (var t in transactions) {
+      for (var t in transactions.where((tx) => !tx.isDeleted)) {
         if (t.type == TransactionType.credit) total += t.amount;
       }
     }

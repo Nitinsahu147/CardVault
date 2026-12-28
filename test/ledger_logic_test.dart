@@ -1,13 +1,16 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:card_vault/core/cloud/e2ee_crypto.dart';
 import 'package:card_vault/core/export/pdf_statement_service.dart';
 import 'package:card_vault/core/utils/formatters.dart';
 import 'package:card_vault/core/widgets/bank_logo.dart';
+import 'package:card_vault/core/widgets/edit_history_sheet.dart';
 import 'package:card_vault/features/banks/domain/bank_account_model.dart';
 import 'package:card_vault/features/cards/domain/card_model.dart';
 import 'package:card_vault/features/ledger/domain/ledger_models.dart';
 import 'package:card_vault/features/ledger/presentation/providers/ledger_providers.dart';
+import 'package:card_vault/features/transactions/domain/transaction_model.dart';
 
 void main() {
   group('Multi-token search', () {
@@ -156,6 +159,84 @@ void main() {
       expect(result[0].runningBalance, 300);
       expect(result[1].runningBalance, -500);
       expect(result[2].runningBalance, 1000);
+    });
+
+    test('skips soft-deleted entries in running balance calculations', () {
+      final t1 = LedgerTransactionModel(
+        id: '1',
+        customerId: 'c1',
+        amount: 1000,
+        type: LedgerTransactionType.gave,
+        note: 'Active gave',
+        date: DateTime(2026, 12, 1),
+      );
+      final t2 = LedgerTransactionModel(
+        id: '2',
+        customerId: 'c1',
+        amount: 500,
+        type: LedgerTransactionType.gave,
+        note: 'Deleted gave',
+        date: DateTime(2026, 12, 2),
+        isDeleted: true,
+        deletedAt: DateTime(2026, 12, 2, 12, 0),
+      );
+      final result = computeRunningBalances([t2, t1]);
+      expect(result.length, 2); // Deleted entry stays visible
+      expect(result[0].tx.isDeleted, isTrue);
+      expect(result[0].runningBalance, 1000); // Excluded from math!
+      expect(result[1].runningBalance, 1000);
+    });
+  });
+
+  group('Zero-knowledge E2EE crypto (PBKDF2 + AES-256-GCM)', () {
+    test('encrypts and decrypts payload with correct password', () {
+      const secret = '{"cards":[{"bank":"Axis"}],"ledger":[{"note":"Test"}]}';
+      final envelope = E2eeCrypto.encryptJson(
+        secret,
+        'SuperSecret@123',
+        iterations: 1000, // Fast iteration count for unit test
+      );
+      expect(envelope.contains('Axis'), isFalse);
+      final decrypted = E2eeCrypto.decryptJson(envelope, 'SuperSecret@123');
+      expect(decrypted, secret);
+    });
+
+    test('rejects wrong password and tampered ciphertext', () {
+      const secret = '{"cvv":"999"}';
+      final envelope = E2eeCrypto.encryptJson(
+        secret,
+        'CorrectPass1!',
+        iterations: 1000,
+      );
+      expect(
+        () => E2eeCrypto.decryptJson(envelope, 'WrongPass!'),
+        throwsFormatException,
+      );
+      final tampered = envelope.replaceFirst('cipher":"', 'cipher":"AA');
+      expect(
+        () => E2eeCrypto.decryptJson(tampered, 'CorrectPass1!'),
+        throwsA(anything),
+      );
+    });
+
+    test('appends and counts edit history snapshots', () {
+      final t = TransactionModel(
+        cardId: 'card1',
+        amount: 500,
+        date: DateTime(2026, 12, 28),
+        note: 'Old note',
+        type: TransactionType.debit,
+      );
+      final h1 = appendEditHistory(
+        null,
+        t.toHistorySnapshot(editedAt: DateTime(2026, 12, 28, 11, 0)),
+      );
+      expect(countEditHistory(h1), 1);
+      final h2 = appendEditHistory(
+        h1,
+        t.toHistorySnapshot(editedAt: DateTime(2026, 12, 28, 12, 0)),
+      );
+      expect(countEditHistory(h2), 2);
     });
   });
 

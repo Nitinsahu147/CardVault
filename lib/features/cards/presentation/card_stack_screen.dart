@@ -55,23 +55,58 @@ final cardLastTransactionDateProvider =
   return lastDates;
 });
 
-// Calculated debit totals for all cards
-final cardDebitTotalsProvider = Provider<Map<String, double>>((ref) {
+// Synchronous stats map per card so scrolling never waits on per-card Futures
+class CardStats {
+  final double totalDebits;
+  final double totalCredits;
+  final double pendingCashback;
+
+  const CardStats({
+    this.totalDebits = 0,
+    this.totalCredits = 0,
+    this.pendingCashback = 0,
+  });
+
+  double get netSpent => totalDebits - totalCredits;
+}
+
+final cardStatsMapProvider = Provider<Map<String, CardStats>>((ref) {
   final cards = ref.watch(cardsProvider).valueOrNull ?? [];
   ref.watch(transactionBoxChangeProvider);
   final repo = ref.watch(transactionRepositoryProvider);
 
-  final Map<String, double> totals = {};
+  final Map<String, CardStats> map = {};
   for (var card in cards) {
-    final transactions = repo.getTransactionsForCard(card.id);
-    double spent = 0;
-    for (var t in transactions) {
-      if (t.type == TransactionType.debit) spent += t.amount;
-      if (t.type == TransactionType.credit) spent -= t.amount;
+    final txs = repo.getTransactionsForCard(card.id);
+    double debits = 0;
+    double credits = 0;
+    double pendingCb = 0;
+    for (var t in txs) {
+      if (t.isDeleted) continue;
+      if (t.type == TransactionType.debit) {
+        debits += t.amount;
+      } else {
+        credits += t.amount;
+      }
+      if (t.cashbackAmount != null && t.isCashbackReceived != true) {
+        pendingCb += t.cashbackAmount!;
+      }
     }
-    totals[card.id] = spent;
+    map[card.id] = CardStats(
+      totalDebits: debits,
+      totalCredits: credits,
+      pendingCashback: pendingCb,
+    );
   }
-  return totals;
+  return map;
+});
+
+// Calculated debit totals for all cards (derived from shared stats map)
+final cardDebitTotalsProvider = Provider<Map<String, double>>((ref) {
+  final statsMap = ref.watch(cardStatsMapProvider);
+  return {
+    for (final entry in statsMap.entries) entry.key: entry.value.netSpent,
+  };
 });
 
 // Filtered and Sorted cards provider per card type
@@ -161,16 +196,12 @@ class _CardStackScreenState extends ConsumerState<CardStackScreen>
     ref.invalidate(cardsProvider);
   }
 
-  Future<void> _openCardDetail(CardModel card) async {
-    // Do NOT invalidate cardsProvider here so the scroll view stays mounted
-    // at the exact same scroll offset when navigating back.
-    await ref.read(cardRepositoryProvider).incrementUsageCount(card.id);
-    if (mounted) {
-      await Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => CardDetailScreen(card: card)),
-      );
-    }
+  void _openCardDetail(CardModel card) {
+    // Open immediately with zero disk write delay or phantom cloud backup trigger
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => CardDetailScreen(card: card)),
+    );
   }
 
   @override
@@ -178,6 +209,7 @@ class _CardStackScreenState extends ConsumerState<CardStackScreen>
     super.build(context);
     final cardsAsync = ref.watch(cardsProvider);
     final cards = ref.watch(filteredCardsProvider(cardType));
+    final statsMap = ref.watch(cardStatsMapProvider);
     final query = ref.watch(searchQueryProvider(cardType));
     final hideBalances = ref.watch(hideBalancesProvider);
 
@@ -418,30 +450,31 @@ class _CardStackScreenState extends ConsumerState<CardStackScreen>
                       delegate: SliverChildBuilderDelegate(
                         (context, index) {
                           final card = cards[index];
-                          final transactionsAsync =
-                              ref.watch(transactionsProvider(card.id));
+                          final stats = statsMap[card.id] ?? const CardStats();
 
-                          return Container(
-                            color: AppTheme.obsidianSurface,
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-                            child: GestureDetector(
-                              onTap: () => _openCardDetail(card),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Hero(
-                                    tag: card.id,
-                                    child: CardWidget(card: card),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  transactionsAsync.when(
-                                    data: (transactions) =>
-                                        _buildCardStatsStrip(
-                                            card, transactions, hideBalances),
-                                    loading: () => const SizedBox(height: 4),
-                                    error: (_, _) => const SizedBox(),
-                                  ),
-                                ],
+                          return RepaintBoundary(
+                            child: Container(
+                              color: AppTheme.obsidianSurface,
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => _openCardDetail(card),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Hero(
+                                      tag: card.id,
+                                      child: CardWidget(card: card),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    _buildCardStatsStrip(
+                                      card,
+                                      stats,
+                                      hideBalances,
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           );
@@ -562,25 +595,13 @@ class _CardStackScreenState extends ConsumerState<CardStackScreen>
   /// Sleek, overlap-proof stat strip styled in the obsidian-crimson aesthetic.
   Widget _buildCardStatsStrip(
     CardModel card,
-    List<TransactionModel> transactions,
+    CardStats stats,
     bool hideBalances,
   ) {
-    double totalDebits = 0;
-    double totalCredits = 0;
-    double pendingCashback = 0;
-
-    for (var t in transactions) {
-      if (t.type == TransactionType.debit) {
-        totalDebits += t.amount;
-      } else {
-        totalCredits += t.amount;
-      }
-      if (t.cashbackAmount != null && t.isCashbackReceived != true) {
-        pendingCashback += t.cashbackAmount!;
-      }
-    }
-
-    final double netSpent = totalDebits - totalCredits;
+    final double totalDebits = stats.totalDebits;
+    final double totalCredits = stats.totalCredits;
+    final double pendingCashback = stats.pendingCashback;
+    final double netSpent = stats.netSpent;
 
     if (card.cardType == CardType.debit) {
       return Container(

@@ -28,18 +28,20 @@ class CrimsonBackdrop extends StatelessWidget {
           left: -60,
           right: -60,
           height: glowHeight + 80,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(0, -0.45),
-                  radius: 0.95,
-                  colors: [
-                    glowColor.withValues(alpha: 0.92),
-                    glowColor.withValues(alpha: 0.38),
-                    AppTheme.scaffoldBackgroundColor.withValues(alpha: 0.0),
-                  ],
-                  stops: const [0.0, 0.52, 1.0],
+          child: RepaintBoundary(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: const Alignment(0, -0.45),
+                    radius: 0.95,
+                    colors: [
+                      glowColor.withValues(alpha: 0.92),
+                      glowColor.withValues(alpha: 0.38),
+                      AppTheme.scaffoldBackgroundColor.withValues(alpha: 0.0),
+                    ],
+                    stops: const [0.0, 0.52, 1.0],
+                  ),
                 ),
               ),
             ),
