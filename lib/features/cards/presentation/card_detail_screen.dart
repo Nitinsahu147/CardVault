@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../../core/export/pdf_statement_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/crimson_atmosphere.dart';
@@ -80,13 +80,13 @@ class _CardDetailScreenState extends ConsumerState<CardDetailScreen> {
                 final txs = transactionsAsync.value ?? [];
                 await PdfStatementService.exportCardStatement(
                     context, card, txs);
-              } else if (value == 'copy') {
+              } else if (value == 'share') {
                 final details =
-                    "Bank: ${card.bankName} ${card.subCategory}\nCard: ${card.cardNumber}\nExpiry: ${card.expiryDate}\nCVV: ${card.cvv}\nHolder: ${card.holderName}";
-                Clipboard.setData(ClipboardData(text: details));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Card details copied to clipboard'),
+                    'Bank: ${card.bankName} ${card.subCategory}\nCard: ${card.formattedCardNumber}\nExpiry: ${card.expiryDate}\nCVV: ${card.cvv}\nHolder: ${card.holderName}';
+                await SharePlus.instance.share(
+                  ShareParams(
+                    text: details,
+                    subject: '${card.bankName} Card Details',
                   ),
                 );
               } else if (value == 'edit') {
@@ -144,12 +144,12 @@ class _CardDetailScreenState extends ConsumerState<CardDetailScreen> {
                 ),
               ),
               PopupMenuItem(
-                value: 'copy',
+                value: 'share',
                 child: Row(
                   children: [
-                    Icon(Icons.copy, size: 20),
+                    Icon(Icons.share_rounded, size: 20),
                     SizedBox(width: 10),
-                    Text('Copy Details'),
+                    Text('Share Details'),
                   ],
                 ),
               ),

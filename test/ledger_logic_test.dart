@@ -54,18 +54,23 @@ void main() {
       expect(visa.formattedCardNumber, '5334 6700 3114 6646');
     });
 
-    test('resolves major Indian bank logos offline', () {
+    test('resolves major Indian bank logos to real bundled PNG assets', () {
       expect(BankLogo.resolve('HDFC Bank').key, 'hdfc');
-      expect(BankLogo.resolve('State Bank of India').key, 'sbi');
-      expect(BankLogo.resolve('SBI').key, 'sbi');
-      expect(BankLogo.resolve('ICICI').key, 'icici');
-      expect(BankLogo.resolve('Axis').key, 'axis');
-      expect(BankLogo.resolve('Kotak Mahindra').key, 'kotak');
+      expect(BankLogo.resolve('HDFC Bank').assetPath, 'assets/bank_logos/hdfc.png');
+      expect(BankLogo.resolve('State Bank of India').key, 'sbin');
+      expect(BankLogo.resolve('SBI').key, 'sbin');
+      expect(BankLogo.resolve('ICICI').key, 'icic');
+      expect(BankLogo.resolve('Axis').key, 'utib');
+      expect(BankLogo.resolve('Kotak Mahindra').key, 'kkbk');
       expect(BankLogo.resolve('American Express').key, 'amex');
-      expect(BankLogo.resolve('Bank of Baroda').key, 'bob');
-      expect(BankLogo.resolve('PNB').key, 'pnb');
-      expect(BankLogo.resolve('Yes Bank').key, 'yes');
+      expect(BankLogo.resolve('Bank of Baroda').key, 'barb');
+      expect(BankLogo.resolve('PNB').key, 'punb');
+      expect(BankLogo.resolve('Yes Bank').key, 'yesb');
       expect(BankLogo.resolve('HSBC').key, 'hsbc');
+      expect(BankLogo.resolve('IDFC First Bank').key, 'idfb');
+      expect(BankLogo.resolve('RBL Bank').key, 'ratn');
+      expect(BankLogo.resolve('Slice').key, 'nesf');
+      expect(BankLogo.resolve('Paytm').key, 'pytm');
     });
   });
 

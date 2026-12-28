@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/bank_logo.dart';
@@ -399,22 +400,20 @@ class _BankAccountDetailModalState
     );
   }
 
-  void _copyAll(BankAccountModel acc) {
-    final buffer = StringBuffer()
-      ..writeln('Bank: ${acc.bankName}')
-      ..writeln('Holder: ${acc.holderName}')
-      ..writeln('Account No: ${acc.accountNumber}')
-      ..writeln('IFSC: ${acc.ifscCode.toUpperCase()}');
-    if (acc.netBankingId.isNotEmpty) {
-      buffer.writeln('Net Banking ID: ${acc.netBankingId}');
-    }
-    if (acc.netBankingPassword.isNotEmpty) {
-      buffer.writeln('Net Banking Password: ${acc.netBankingPassword}');
-    }
-    if ((acc.branchName ?? '').isNotEmpty) {
-      buffer.writeln('Branch: ${acc.branchName}');
-    }
-    _copy('All bank details', buffer.toString().trim());
+  void _shareBankDetails(BankAccountModel acc) {
+    // Only share safe bank transfer details — NEVER Net Banking ID or Password!
+    final text = StringBuffer()
+      ..writeln('Bank Name: ${acc.bankName}')
+      ..writeln('Holder Name: ${acc.holderName}')
+      ..writeln('Account Number: ${acc.accountNumber}')
+      ..write('IFSC Code: ${acc.ifscCode.toUpperCase()}');
+
+    SharePlus.instance.share(
+      ShareParams(
+        text: text.toString(),
+        subject: '${acc.bankName} Bank Details - ${acc.holderName}',
+      ),
+    );
   }
 
   @override
@@ -616,10 +615,10 @@ class _BankAccountDetailModalState
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        icon: const Icon(Icons.copy_all, size: 17),
-                        label: const Text('Copy All',
+                        icon: const Icon(Icons.share_rounded, size: 17),
+                        label: const Text('Share Details',
                             style: TextStyle(fontSize: 12.5)),
-                        onPressed: () => _copyAll(acc),
+                        onPressed: () => _shareBankDetails(acc),
                       ),
                     ),
                     const SizedBox(width: 8),
