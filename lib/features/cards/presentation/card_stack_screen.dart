@@ -1,25 +1,31 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../data/card_repository.dart';
-import '../domain/card_model.dart';
-import 'add_card_screen.dart';
-import 'widgets/card_widget.dart';
-import 'card_detail_screen.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/crimson_atmosphere.dart';
+import '../../../../core/widgets/vault_search_bar.dart';
+import '../../settings/presentation/settings_screen.dart';
 import '../../transactions/domain/transaction_model.dart';
 import '../../transactions/presentation/providers/transaction_providers.dart';
 import '../../transactions/data/transaction_repository.dart';
-import '../../settings/presentation/settings_screen.dart';
+import '../data/card_repository.dart';
+import '../domain/card_model.dart';
+import 'add_card_screen.dart';
+import 'card_detail_screen.dart';
+import 'widgets/card_widget.dart';
 
-// Provider to fetch cards
+// Provider to fetch all cards
 final cardsProvider = FutureProvider<List<CardModel>>((ref) async {
   final repo = ref.watch(cardRepositoryProvider);
   return repo.getAllCards();
 });
 
-// State for search query
-final searchQueryProvider = StateProvider<String>((ref) => '');
+// Privacy toggle to hide/show hero balances across dashboard
+final hideBalancesProvider = StateProvider<bool>((ref) => false);
+
+// State for search query per card type
+final searchQueryProvider =
+    StateProvider.family<String, CardType>((ref, _) => '');
 
 // Advanced Sorting Options
 enum CardSortOption {
@@ -29,34 +35,33 @@ enum CardSortOption {
   recentlyAddedCard,
 }
 
-// State for sort option
-final cardSortOptionProvider = StateProvider<CardSortOption>((ref) => CardSortOption.highestDebit);
+// State for sort option per card type
+final cardSortOptionProvider =
+    StateProvider.family<CardSortOption, CardType>(
+        (ref, _) => CardSortOption.highestDebit);
 
 // Provider to get the last transaction date for each card
-final cardLastTransactionDateProvider = Provider<Map<String, DateTime?>>((ref) {
-  final cards = ref.watch(cardsProvider).value ?? [];
+final cardLastTransactionDateProvider =
+    Provider<Map<String, DateTime?>>((ref) {
+  final cards = ref.watch(cardsProvider).valueOrNull ?? [];
   ref.watch(transactionBoxChangeProvider);
   final repo = ref.watch(transactionRepositoryProvider);
-  
-  Map<String, DateTime?> lastDates = {};
+
+  final Map<String, DateTime?> lastDates = {};
   for (var card in cards) {
     final transactions = repo.getTransactionsForCard(card.id);
-    if (transactions.isNotEmpty) {
-      lastDates[card.id] = transactions.first.date;
-    } else {
-      lastDates[card.id] = null;
-    }
+    lastDates[card.id] = transactions.isNotEmpty ? transactions.first.date : null;
   }
   return lastDates;
 });
 
 // Calculated debit totals for all cards
 final cardDebitTotalsProvider = Provider<Map<String, double>>((ref) {
-  final cards = ref.watch(cardsProvider).value ?? [];
-  ref.watch(transactionBoxChangeProvider); // Watch for transaction changes
+  final cards = ref.watch(cardsProvider).valueOrNull ?? [];
+  ref.watch(transactionBoxChangeProvider);
   final repo = ref.watch(transactionRepositoryProvider);
-  
-  Map<String, double> totals = {};
+
+  final Map<String, double> totals = {};
   for (var card in cards) {
     final transactions = repo.getTransactionsForCard(card.id);
     double spent = 0;
@@ -69,491 +74,752 @@ final cardDebitTotalsProvider = Provider<Map<String, double>>((ref) {
   return totals;
 });
 
-// Filtered and Sorted cards provider
-final filteredCardsProvider = Provider<List<CardModel>>((ref) {
-  final cards = ref.watch(cardsProvider).value ?? [];
-  final query = ref.watch(searchQueryProvider).toLowerCase();
+// Filtered and Sorted cards provider per card type
+final filteredCardsProvider =
+    Provider.family<List<CardModel>, CardType>((ref, cardType) {
+  final cards = ref.watch(cardsProvider).valueOrNull ?? [];
+  final query = ref.watch(searchQueryProvider(cardType)).toLowerCase().trim();
   final debitTotals = ref.watch(cardDebitTotalsProvider);
-  final sortOption = ref.watch(cardSortOptionProvider);
+  final sortOption = ref.watch(cardSortOptionProvider(cardType));
   final lastTransactionDates = ref.watch(cardLastTransactionDateProvider);
-  
-  var results = List<CardModel>.from(cards);
-  
-  // Apply Search Filter
+
+  var results = cards.where((c) => c.cardType == cardType).toList();
+
   if (query.isNotEmpty) {
     results = results.where((card) {
-      return card.bankName.toLowerCase().contains(query) ||
-             card.holderName.toLowerCase().contains(query) ||
-             card.subCategory.toLowerCase().contains(query) ||
-             card.cardNumber.endsWith(query);
+      return AppFormatters.matchesMultiToken(
+        query,
+        [
+          card.bankName,
+          card.holderName,
+          card.subCategory,
+          card.cardNumber,
+          card.last4Digits,
+        ],
+      );
     }).toList();
   }
 
-  // Apply Sorting
   results.sort((a, b) {
     switch (sortOption) {
       case CardSortOption.highestDebit:
-        final totalA = debitTotals[a.id] ?? 0;
-        final totalB = debitTotals[b.id] ?? 0;
-        return totalB.compareTo(totalA);
-      
+        return (debitTotals[b.id] ?? 0).compareTo(debitTotals[a.id] ?? 0);
       case CardSortOption.lowestDebit:
-        final totalA = debitTotals[a.id] ?? 0;
-        final totalB = debitTotals[b.id] ?? 0;
-        return totalA.compareTo(totalB);
-      
+        return (debitTotals[a.id] ?? 0).compareTo(debitTotals[b.id] ?? 0);
       case CardSortOption.recentlyAddedTransaction:
         final dateA = lastTransactionDates[a.id];
         final dateB = lastTransactionDates[b.id];
-        if (dateA == null && dateB == null) return b.createdAt.compareTo(a.createdAt);
+        if (dateA == null && dateB == null) {
+          return b.createdAt.compareTo(a.createdAt);
+        }
         if (dateA == null) return 1;
         if (dateB == null) return -1;
         return dateB.compareTo(dateA);
-      
       case CardSortOption.recentlyAddedCard:
         return b.createdAt.compareTo(a.createdAt);
     }
   });
-  
+
   return results;
 });
 
-class CardStackScreen extends ConsumerWidget {
-  const CardStackScreen({super.key});
+class CardStackScreen extends ConsumerStatefulWidget {
+  final CardType cardType;
+
+  const CardStackScreen({
+    super.key,
+    this.cardType = CardType.credit,
+  });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // Watch filtered cards instead of raw cardsProvider
-    final cards = ref.watch(filteredCardsProvider);
-    final isLoading = ref.watch(cardsProvider).isLoading;
+  ConsumerState<CardStackScreen> createState() => _CardStackScreenState();
+}
+
+class _CardStackScreenState extends ConsumerState<CardStackScreen>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  final ScrollController _scrollController = ScrollController();
+
+  CardType get cardType => widget.cardType;
+  bool get _isCredit => cardType == CardType.credit;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openAddCard() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => AddCardScreen(initialCardType: cardType),
+      ),
+    );
+    ref.invalidate(cardsProvider);
+  }
+
+  Future<void> _openCardDetail(CardModel card) async {
+    // Do NOT invalidate cardsProvider here so the scroll view stays mounted
+    // at the exact same scroll offset when navigating back.
+    await ref.read(cardRepositoryProvider).incrementUsageCount(card.id);
+    if (mounted) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (context) => CardDetailScreen(card: card)),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final cardsAsync = ref.watch(cardsProvider);
+    final cards = ref.watch(filteredCardsProvider(cardType));
+    final query = ref.watch(searchQueryProvider(cardType));
+    final hideBalances = ref.watch(hideBalancesProvider);
+
+    // Only show full-screen spinner on very first cold load (never on refresh)
+    final isInitialLoading = cardsAsync.isLoading && !cardsAsync.hasValue;
+
+    final allCardsInSection = (cardsAsync.valueOrNull ?? [])
+        .where((c) => c.cardType == cardType)
+        .length;
+
+    final heroAmount = _isCredit
+        ? (ref.watch(grandTotalDebitProvider).valueOrNull ?? 0)
+        : (ref.watch(debitCardsTotalSpentProvider).valueOrNull ?? 0);
+
+    final advancePaid =
+        ref.watch(grandTotalAdvancePaidProvider).valueOrNull ?? 0;
+    final pendingCashback =
+        ref.watch(grandTotalPendingCashbackProvider).valueOrNull ?? 0;
+    final debitReceived =
+        ref.watch(debitCardsTotalCreditedProvider).valueOrNull ?? 0;
 
     return Scaffold(
       backgroundColor: AppTheme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text('My Cards'),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(60),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    onChanged: (value) =>
-                        ref.read(searchQueryProvider.notifier).state = value,
-                    decoration: InputDecoration(
-                      hintText: 'Search cards...',
-                      prefixIcon: const Icon(Icons.search),
-                      filled: true,
-                      fillColor: Colors.white10,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(30),
-                        borderSide: BorderSide.none,
-                      ),
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 20, vertical: 0),
-                    ),
-                    style: const TextStyle(color: Colors.white),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                IconButton(
-                  icon: const Icon(Icons.filter_alt, color: Colors.white),
-                  onPressed: () => _showFilterDialog(context, ref),
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.settings),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const SettingsScreen()),
-              );
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.add),
-            onPressed: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const AddCardScreen()),
-              );
-              // Refresh cards
-              ref.invalidate(cardsProvider);
-            },
-          ),
-        ],
-      ),
-      body: isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        // Total Bill Card
-                        Expanded(
-                          child: ref.watch(grandTotalDebitProvider).when(
-                            data: (total) => _buildSummaryCard(
-                              title: 'Bill',
-                              value: '₹${total.toStringAsFixed(0)}',
-                              subtitle: 'Balance',
-                              icon: Icons.account_balance_wallet,
-                              color: AppTheme.primaryColor,
-                            ),
-                            loading: () => _buildSummaryLoadingCard(),
-                            error: (_, __) => const SizedBox(),
+      body: CrimsonBackdrop(
+        glowColor:
+            _isCredit ? const Color(0xFF560F1F) : const Color(0xFF3E1128),
+        glowHeight: 330,
+        child: isInitialLoading
+            ? const Center(
+                child: CircularProgressIndicator(color: AppTheme.primaryBright),
+              )
+            : CustomScrollView(
+                key: PageStorageKey('cards_scroll_${cardType.name}'),
+                controller: _scrollController,
+                slivers: [
+                  // Clean Glass Header Bar (CardVault's own titles & controls)
+                  SliverToBoxAdapter(
+                    child: VaultHeaderBar(
+                      title: _isCredit ? 'Credit Cards' : 'Debit Cards',
+                      onSettingsTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const SettingsScreen(),
                           ),
+                        );
+                      },
+                      rightActions: [
+                        IconButton(
+                          icon: const Icon(Icons.tune_rounded,
+                              color: Colors.white, size: 20),
+                          tooltip: 'Sort Cards',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _showFilterDialog(context),
                         ),
-                        const SizedBox(width: 8),
-                        // Total Advance Card
-                        Expanded(
-                          child: ref.watch(grandTotalAdvancePaidProvider).when(
-                            data: (total) => _buildSummaryCard(
-                              title: 'Advance',
-                              value: '₹${total.toStringAsFixed(0)}',
-                              subtitle: 'Paid',
-                              icon: Icons.check_circle,
-                              color: Colors.green,
-                            ),
-                            loading: () => _buildSummaryLoadingCard(),
-                            error: (_, __) => const SizedBox(),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        // Pending Cashback Card
-                        Expanded(
-                          child: ref.watch(grandTotalPendingCashbackProvider).when(
-                            data: (total) => _buildSummaryCard(
-                              title: 'Cashback',
-                              value: '₹${total.toStringAsFixed(0)}',
-                              subtitle: 'Pending',
-                              icon: Icons.redeem,
-                              color: Colors.orange,
-                            ),
-                            loading: () => _buildSummaryLoadingCard(),
-                            error: (_, __) => const SizedBox(),
-                          ),
+                        IconButton(
+                          icon: const Icon(Icons.add_rounded,
+                              color: Colors.white, size: 22),
+                          tooltip:
+                              _isCredit ? 'Add Credit Card' : 'Add Debit Card',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _openAddCard,
                         ),
                       ],
                     ),
                   ),
-                ),
-                SliverPadding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 0),
-                  sliver: SliverList(
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        final card = cards[index];
-                        // Calculate total debited
-                        final transactionsAsync =
-                            ref.watch(transactionsProvider(card.id));
 
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 20),
-                          child: GestureDetector(
-                            onTap: () async {
-                              // Increment usage count
-                              await ref
-                                  .read(cardRepositoryProvider)
-                                  .incrementUsageCount(card.id);
-                              // Invalidate provider to refresh sort order
-                              ref.invalidate(cardsProvider);
-
-                              if (context.mounted) {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) =>
-                                        CardDetailScreen(card: card),
-                                  ),
-                                );
-                              }
-                            },
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                  // Compact Split-Decimal Hero Balance with Eye Toggle
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                      child: Column(
+                        children: [
+                          GestureDetector(
+                            onTap: () => ref
+                                .read(hideBalancesProvider.notifier)
+                                .state = !hideBalances,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Hero(
-                                  tag: card.id,
-                                  child: CardWidget(card: card),
+                                Text(
+                                  _isCredit ? 'Total Bill Due' : 'Total Debited',
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.72),
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
-                                const SizedBox(height: 8),
-                                transactionsAsync.when(
-                                  data: (transactions) {
-                                    // Calculate spent amount
-                                    double spent = 0;
-                                    for (var t in transactions) {
-                                      if (t.type == TransactionType.debit) {
-                                        spent += t.amount;
-                                      }
-                                      if (t.type == TransactionType.credit) {
-                                        spent -= t.amount;
-                                      }
-                                    }
-
-                                    Color valueColor = Colors.white70;
-                                    if (spent > 0) {
-                                      valueColor = Colors.red;
-                                    } else if (spent < 0) {
-                                      valueColor = Colors.green;
-                                    }
-
-                                    return Padding(
-                                      padding: const EdgeInsets.only(left: 8.0, right: 8.0, top: 4),
-                                      child: Row(
-                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          Text(
-                                            spent < 0 
-                                              ? "Advance Paid: ₹${spent.abs().toStringAsFixed(2)}"
-                                              : "Total Debited: ₹${spent.toStringAsFixed(2)}",
-                                            style: TextStyle(
-                                                color: valueColor,
-                                                fontWeight: FontWeight.bold),
-                                          ),
-                                          Builder(
-                                            builder: (context) {
-                                              double pending = 0;
-                                              for (var t in transactions) {
-                                                if (t.cashbackAmount != null && t.isCashbackReceived != true) {
-                                                  pending += t.cashbackAmount!;
-                                                }
-                                              }
-                                              if (pending <= 0 && !card.providesCashback) {
-                                                return const SizedBox();
-                                              }
-                                              return Text(
-                                                "Pending: ₹${pending.toStringAsFixed(2)}",
-                                                style: const TextStyle(
-                                                    color: Colors.orange,
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.bold),
-                                              );
-                                            },
-                                          ),
-                                        ],
-                                      ),
-                                    );
-                                  },
-                                  loading: () => const SizedBox(),
-                                  error: (_, __) => const SizedBox(),
+                                const SizedBox(width: 6),
+                                Icon(
+                                  hideBalances
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
+                                  color: Colors.white54,
+                                  size: 16,
                                 ),
                               ],
                             ),
                           ),
-                        );
-                      },
-                      childCount: cards.length,
-                    ),
-                  ),
-                ),
-                if (cards.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.credit_card_off,
-                              size: 64, color: Colors.white24),
-                          const SizedBox(height: 16),
-                          Text(
-                            ref.read(searchQueryProvider).isEmpty
-                                ? 'No cards added yet'
-                                : 'No cards found',
-                            style: const TextStyle(color: Colors.white54),
+                          const SizedBox(height: 4),
+                          SplitDecimalBalance(
+                            amount: heroAmount,
+                            currencyLabel: 'INR',
+                            hidden: hideBalances,
+                            fontSize: 34,
                           ),
-                          if (ref.read(searchQueryProvider).isEmpty) ...[
-                            const SizedBox(height: 24),
-                            ElevatedButton(
-                                onPressed: () async {
-                                  await Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                        builder: (context) =>
-                                            const AddCardScreen()),
-                                  );
-                                  ref.invalidate(cardsProvider);
-                                },
-                                child: const Text("Add Your First Card"))
-                          ]
                         ],
                       ),
                     ),
                   ),
-              ],
-            ),
+
+                  // CardVault's Original 3-Stat Summary Strip in Obsidian Glass
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF141418).withValues(alpha: 0.92),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.08),
+                          ),
+                        ),
+                        child: _isCredit
+                            ? Row(
+                                children: [
+                                  Expanded(
+                                    child: _summaryStat(
+                                      label: 'Cards',
+                                      value: '$allCardsInSection',
+                                      color: Colors.white,
+                                      icon: Icons.credit_card_rounded,
+                                    ),
+                                  ),
+                                  _verticalDivider(),
+                                  Expanded(
+                                    child: _summaryStat(
+                                      label: 'Advance',
+                                      value: hideBalances
+                                          ? '₹•••'
+                                          : AppFormatters.currency(advancePaid,
+                                              decimals: 0),
+                                      color: AppTheme.mintBright,
+                                      icon: Icons.check_circle_outline_rounded,
+                                    ),
+                                  ),
+                                  _verticalDivider(),
+                                  Expanded(
+                                    child: _summaryStat(
+                                      label: 'Cashback',
+                                      value: hideBalances
+                                          ? '₹•••'
+                                          : AppFormatters.currency(
+                                              pendingCashback,
+                                              decimals: 0),
+                                      color: AppTheme.warningColor,
+                                      icon: Icons.redeem_rounded,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Row(
+                                children: [
+                                  Expanded(
+                                    child: _summaryStat(
+                                      label: 'Cards',
+                                      value: '$allCardsInSection',
+                                      color: Colors.white,
+                                      icon: Icons.payment_rounded,
+                                    ),
+                                  ),
+                                  _verticalDivider(),
+                                  Expanded(
+                                    child: _summaryStat(
+                                      label: 'Debited',
+                                      value: hideBalances
+                                          ? '₹•••'
+                                          : AppFormatters.currency(heroAmount,
+                                              decimals: 0),
+                                      color: AppTheme.primaryBright,
+                                      icon: Icons.north_east_rounded,
+                                    ),
+                                  ),
+                                  _verticalDivider(),
+                                  Expanded(
+                                    child: _summaryStat(
+                                      label: 'Credited',
+                                      value: hideBalances
+                                          ? '₹•••'
+                                          : AppFormatters.currency(
+                                              debitReceived,
+                                              decimals: 0),
+                                      color: AppTheme.mintBright,
+                                      icon: Icons.south_west_rounded,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ),
+                  ),
+
+                  // Search Bar immediately above the Card Stack
+                  SliverToBoxAdapter(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: AppTheme.obsidianSurface,
+                        borderRadius: const BorderRadius.only(
+                          topLeft: Radius.circular(28),
+                          topRight: Radius.circular(28),
+                        ),
+                        border: Border(
+                          top: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.08),
+                          ),
+                        ),
+                      ),
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                      child: VaultSearchBar(
+                        hintText: _isCredit
+                            ? 'Search name + bank (e.g. nitin axis)...'
+                            : 'Search name + bank...',
+                        value: query,
+                        onChanged: (value) => ref
+                            .read(searchQueryProvider(cardType).notifier)
+                            .state = value,
+                      ),
+                    ),
+                  ),
+
+                  // Card Stack List
+                  if (cards.isNotEmpty)
+                    SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          final card = cards[index];
+                          final transactionsAsync =
+                              ref.watch(transactionsProvider(card.id));
+
+                          return Container(
+                            color: AppTheme.obsidianSurface,
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+                            child: GestureDetector(
+                              onTap: () => _openCardDetail(card),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Hero(
+                                    tag: card.id,
+                                    child: CardWidget(card: card),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  transactionsAsync.when(
+                                    data: (transactions) =>
+                                        _buildCardStatsStrip(
+                                            card, transactions, hideBalances),
+                                    loading: () => const SizedBox(height: 4),
+                                    error: (_, _) => const SizedBox(),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                        childCount: cards.length,
+                      ),
+                    ),
+
+                  // Empty state OR bottom spacer for floating nav pill
+                  if (cards.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Container(
+                        color: AppTheme.obsidianSurface,
+                        padding: const EdgeInsets.fromLTRB(24, 24, 24, 110),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              _isCredit
+                                  ? Icons.credit_card_off_rounded
+                                  : Icons.payment_outlined,
+                              size: 58,
+                              color: Colors.white24,
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              query.isEmpty
+                                  ? (_isCredit
+                                      ? 'No credit cards added yet'
+                                      : 'No debit cards added yet')
+                                  : 'No cards match "$query"',
+                              style: const TextStyle(color: Colors.white54),
+                              textAlign: TextAlign.center,
+                            ),
+                            if (query.isEmpty) ...[
+                              const SizedBox(height: 18),
+                              ElevatedButton.icon(
+                                icon: const Icon(Icons.add),
+                                onPressed: _openAddCard,
+                                label: Text(_isCredit
+                                    ? 'Add Your First Credit Card'
+                                    : 'Add Your First Debit Card'),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    )
+                  else
+                    SliverToBoxAdapter(
+                      child: Container(
+                        color: AppTheme.obsidianSurface,
+                        height: 100,
+                      ),
+                    ),
+                ],
+              ),
+      ),
     );
   }
 
-  void _showFilterDialog(BuildContext context, WidgetRef ref) {
+  Widget _verticalDivider() {
+    return Container(
+      width: 1,
+      height: 36,
+      margin: const EdgeInsets.symmetric(horizontal: 8),
+      color: Colors.white.withValues(alpha: 0.08),
+    );
+  }
+
+  Widget _summaryStat({
+    required String label,
+    required String value,
+    required Color color,
+    required IconData icon,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 12, color: color.withValues(alpha: 0.85)),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white54,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            value,
+            style: TextStyle(
+              color: color,
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Sleek, overlap-proof stat strip styled in the obsidian-crimson aesthetic.
+  Widget _buildCardStatsStrip(
+    CardModel card,
+    List<TransactionModel> transactions,
+    bool hideBalances,
+  ) {
+    double totalDebits = 0;
+    double totalCredits = 0;
+    double pendingCashback = 0;
+
+    for (var t in transactions) {
+      if (t.type == TransactionType.debit) {
+        totalDebits += t.amount;
+      } else {
+        totalCredits += t.amount;
+      }
+      if (t.cashbackAmount != null && t.isCashbackReceived != true) {
+        pendingCashback += t.cashbackAmount!;
+      }
+    }
+
+    final double netSpent = totalDebits - totalCredits;
+
+    if (card.cardType == CardType.debit) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFF17171C),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: _buildStatItem(
+                label: 'TOTAL DEBITED',
+                value: hideBalances
+                    ? '₹ ••••'
+                    : AppFormatters.currencyFixed(totalDebits),
+                valueColor:
+                    totalDebits > 0 ? AppTheme.errorColor : Colors.white70,
+                icon: Icons.north_east,
+                alignment: CrossAxisAlignment.start,
+              ),
+            ),
+            Container(
+              width: 1,
+              height: 28,
+              color: Colors.white12,
+              margin: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+            Expanded(
+              child: _buildStatItem(
+                label: 'TOTAL CREDITED',
+                value: hideBalances
+                    ? '₹ ••••'
+                    : AppFormatters.currencyFixed(totalCredits),
+                valueColor:
+                    totalCredits > 0 ? AppTheme.mintBright : Colors.white70,
+                icon: Icons.south_west,
+                alignment: CrossAxisAlignment.end,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final bool showPending = pendingCashback > 0 || card.providesCashback;
+    final String primaryLabel = netSpent < 0 ? 'ADVANCE PAID' : 'TOTAL DEBITED';
+    final double primaryValue = netSpent.abs();
+    final Color primaryColor = netSpent > 0
+        ? AppTheme.errorColor
+        : (netSpent < 0 ? AppTheme.mintBright : Colors.white70);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF17171C),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _buildStatItem(
+              label: primaryLabel,
+              value: hideBalances
+                  ? '₹ ••••'
+                  : AppFormatters.currencyFixed(primaryValue),
+              valueColor: primaryColor,
+              icon: netSpent < 0
+                  ? Icons.check_circle_outline
+                  : Icons.receipt_long_outlined,
+              alignment: CrossAxisAlignment.start,
+            ),
+          ),
+          if (showPending) ...[
+            Container(
+              width: 1,
+              height: 28,
+              color: Colors.white12,
+              margin: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+            Expanded(
+              child: _buildStatItem(
+                label: 'PENDING CASHBACK',
+                value: hideBalances
+                    ? '₹ ••••'
+                    : AppFormatters.currencyFixed(pendingCashback),
+                valueColor: AppTheme.warningColor,
+                icon: Icons.redeem,
+                alignment: CrossAxisAlignment.end,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatItem({
+    required String label,
+    required String value,
+    required Color valueColor,
+    required IconData icon,
+    required CrossAxisAlignment alignment,
+  }) {
+    final isEnd = alignment == CrossAxisAlignment.end;
+    return Column(
+      crossAxisAlignment: alignment,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment:
+              isEnd ? MainAxisAlignment.end : MainAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!isEnd) ...[
+              Icon(icon, size: 12, color: valueColor.withValues(alpha: 0.85)),
+              const SizedBox(width: 4),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white54,
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.6,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (isEnd) ...[
+              const SizedBox(width: 4),
+              Icon(icon, size: 12, color: valueColor.withValues(alpha: 0.85)),
+            ],
+          ],
+        ),
+        const SizedBox(height: 3),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: isEnd ? Alignment.centerRight : Alignment.centerLeft,
+          child: Text(
+            value,
+            style: TextStyle(
+              color: valueColor,
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showFilterDialog(BuildContext context) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF1E1E1E),
+      backgroundColor: const Color(0xFF141418),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (context) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                'Sort & Filter',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  'Sort Cards',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            _buildSortOption(
-              context,
-              ref,
-              title: 'Recently Added Transaction',
-              option: CardSortOption.recentlyAddedTransaction,
-              icon: Icons.history,
-            ),
-            _buildSortOption(
-              context,
-              ref,
-              title: 'Recently Added New Card',
-              option: CardSortOption.recentlyAddedCard,
-              icon: Icons.new_releases,
-            ),
-            _buildSortOption(
-              context,
-              ref,
-              title: 'Higher Debit Amount',
-              option: CardSortOption.highestDebit,
-              icon: Icons.trending_up,
-            ),
-            _buildSortOption(
-              context,
-              ref,
-              title: 'Lower Debit Amount',
-              option: CardSortOption.lowestDebit,
-              icon: Icons.trending_down,
-            ),
-            const SizedBox(height: 24),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSummaryCard({
-    required String title,
-    required String value,
-    required String subtitle,
-    required IconData icon,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [color, color.withOpacity(0.7)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: color.withOpacity(0.3),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Text(
-                  title, 
-                  style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                  overflow: TextOverflow.ellipsis,
-                )
+              const SizedBox(height: 12),
+              _buildSortOption(
+                title: 'Recently Added Transaction',
+                option: CardSortOption.recentlyAddedTransaction,
+                icon: Icons.history,
               ),
-              Icon(icon, color: Colors.white, size: 12),
+              _buildSortOption(
+                title: 'Recently Added New Card',
+                option: CardSortOption.recentlyAddedCard,
+                icon: Icons.new_releases_outlined,
+              ),
+              _buildSortOption(
+                title: 'Higher Debit Amount',
+                option: CardSortOption.highestDebit,
+                icon: Icons.trending_up_rounded,
+              ),
+              _buildSortOption(
+                title: 'Lower Debit Amount',
+                option: CardSortOption.lowestDebit,
+                icon: Icons.trending_down_rounded,
+              ),
             ],
           ),
-          const SizedBox(height: 8),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            subtitle, 
-            style: const TextStyle(color: Colors.white70, fontSize: 9),
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildSummaryLoadingCard() {
-    return Container(
-      height: 80,
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.05),
-        borderRadius: BorderRadius.circular(16),
-      ),
-    );
-  }
-
-  Widget _buildSortOption(
-    BuildContext context,
-    WidgetRef ref, {
+  Widget _buildSortOption({
     required String title,
     required CardSortOption option,
     required IconData icon,
-    CardSortOption? actualOption,
   }) {
-    final currentOption = ref.watch(cardSortOptionProvider);
-    final targetOption = actualOption ?? option;
-    final isSelected = currentOption == targetOption;
+    final currentOption = ref.watch(cardSortOptionProvider(cardType));
+    final isSelected = currentOption == option;
 
     return ListTile(
-      leading: Icon(icon, color: isSelected ? AppTheme.primaryColor : Colors.white54),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      leading: Icon(
+        icon,
+        color: isSelected ? AppTheme.primaryBright : Colors.white54,
+      ),
       title: Text(
         title,
         style: TextStyle(
-          color: isSelected ? AppTheme.primaryColor : Colors.white,
-          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+          color: isSelected ? AppTheme.primaryBright : Colors.white,
+          fontWeight: isSelected ? FontWeight.w700 : FontWeight.normal,
         ),
       ),
-      trailing: isSelected ? const Icon(Icons.check_circle, color: AppTheme.primaryColor) : null,
+      trailing: isSelected
+          ? const Icon(Icons.check_circle_rounded,
+              color: AppTheme.primaryBright)
+          : null,
       onTap: () {
-        ref.read(cardSortOptionProvider.notifier).state = targetOption;
+        ref.read(cardSortOptionProvider(cardType).notifier).state = option;
         Navigator.pop(context);
       },
     );
   }
 }
-

@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/storage/hive_storage.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/app_lock_wrapper.dart';
-import 'features/cards/presentation/card_stack_screen.dart';
+import 'features/home/main_shell_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -72,11 +72,11 @@ class CardVaultApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'CardVault',
+      title: 'VaultX',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme, // Default to dark theme for premium feel
       builder: (context, child) => AppLockWrapper(child: child!),
-      home: const CardStackScreen(),
+      home: const MainShellScreen(),
     );
   }
 }

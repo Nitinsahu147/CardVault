@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/transaction_repository.dart';
 import '../../domain/transaction_model.dart';
 import '../../../cards/data/card_repository.dart';
+import '../../../cards/domain/card_model.dart';
 import '../../../cards/presentation/card_stack_screen.dart';
 
 final transactionBoxChangeProvider = StreamProvider<void>((ref) async* {
@@ -10,18 +11,20 @@ final transactionBoxChangeProvider = StreamProvider<void>((ref) async* {
   yield* repo.watchTransactions();
 });
 
-final transactionsProvider = FutureProvider.family<List<TransactionModel>, String>((ref, cardId) async {
-  ref.watch(transactionBoxChangeProvider); // Rebuild on any transaction change
+final transactionsProvider =
+    FutureProvider.family<List<TransactionModel>, String>((ref, cardId) async {
+  ref.watch(transactionBoxChangeProvider);
   final repo = ref.watch(transactionRepositoryProvider);
   return repo.getTransactionsForCard(cardId);
 });
 
-final allTransactionsProvider = FutureProvider<List<TransactionModel>>((ref) async {
-  ref.watch(transactionBoxChangeProvider); // Rebuild on any transaction change
-  final cards = await ref.watch(cardRepositoryProvider).getAllCards();
+final allTransactionsProvider =
+    FutureProvider<List<TransactionModel>>((ref) async {
+  ref.watch(transactionBoxChangeProvider);
+  final cards = ref.watch(cardRepositoryProvider).getAllCards();
   final repo = ref.watch(transactionRepositoryProvider);
-  
-  List<TransactionModel> allTransactions = [];
+
+  final List<TransactionModel> allTransactions = [];
   for (var card in cards) {
     allTransactions.addAll(repo.getTransactionsForCard(card.id));
   }
@@ -30,13 +33,13 @@ final allTransactionsProvider = FutureProvider<List<TransactionModel>>((ref) asy
 
 final grandTotalDebitProvider = Provider<AsyncValue<double>>((ref) {
   final cardsAsync = ref.watch(cardsProvider);
-  final transactionChange = ref.watch(transactionBoxChangeProvider);
+  ref.watch(transactionBoxChangeProvider);
 
   return cardsAsync.whenData((cards) {
     final repo = ref.read(transactionRepositoryProvider);
     double totalBill = 0;
-    
-    for (var card in cards) {
+
+    for (var card in cards.where((c) => c.cardType == CardType.credit)) {
       final transactions = repo.getTransactionsForCard(card.id);
       double spent = 0;
       for (var t in transactions) {
@@ -51,13 +54,13 @@ final grandTotalDebitProvider = Provider<AsyncValue<double>>((ref) {
 
 final grandTotalAdvancePaidProvider = Provider<AsyncValue<double>>((ref) {
   final cardsAsync = ref.watch(cardsProvider);
-  final transactionChange = ref.watch(transactionBoxChangeProvider);
+  ref.watch(transactionBoxChangeProvider);
 
   return cardsAsync.whenData((cards) {
     final repo = ref.read(transactionRepositoryProvider);
     double totalAdvance = 0;
-    
-    for (var card in cards) {
+
+    for (var card in cards.where((c) => c.cardType == CardType.credit)) {
       final transactions = repo.getTransactionsForCard(card.id);
       double spent = 0;
       for (var t in transactions) {
@@ -71,13 +74,52 @@ final grandTotalAdvancePaidProvider = Provider<AsyncValue<double>>((ref) {
 });
 
 final grandTotalPendingCashbackProvider = Provider<AsyncValue<double>>((ref) {
-  final transactionsAsync = ref.watch(allTransactionsProvider);
-  
-  return transactionsAsync.whenData((transactions) {
+  final cardsAsync = ref.watch(cardsProvider);
+  ref.watch(transactionBoxChangeProvider);
+
+  return cardsAsync.whenData((cards) {
+    final repo = ref.read(transactionRepositoryProvider);
     double total = 0;
-    for (var t in transactions) {
-      if (t.cashbackAmount != null && t.isCashbackReceived != true) {
-        total += t.cashbackAmount!;
+    for (var card in cards.where((c) => c.cardType == CardType.credit)) {
+      final transactions = repo.getTransactionsForCard(card.id);
+      for (var t in transactions) {
+        if (t.cashbackAmount != null && t.isCashbackReceived != true) {
+          total += t.cashbackAmount!;
+        }
+      }
+    }
+    return total;
+  });
+});
+
+final debitCardsTotalSpentProvider = Provider<AsyncValue<double>>((ref) {
+  final cardsAsync = ref.watch(cardsProvider);
+  ref.watch(transactionBoxChangeProvider);
+
+  return cardsAsync.whenData((cards) {
+    final repo = ref.read(transactionRepositoryProvider);
+    double total = 0;
+    for (var card in cards.where((c) => c.cardType == CardType.debit)) {
+      final transactions = repo.getTransactionsForCard(card.id);
+      for (var t in transactions) {
+        if (t.type == TransactionType.debit) total += t.amount;
+      }
+    }
+    return total;
+  });
+});
+
+final debitCardsTotalCreditedProvider = Provider<AsyncValue<double>>((ref) {
+  final cardsAsync = ref.watch(cardsProvider);
+  ref.watch(transactionBoxChangeProvider);
+
+  return cardsAsync.whenData((cards) {
+    final repo = ref.read(transactionRepositoryProvider);
+    double total = 0;
+    for (var card in cards.where((c) => c.cardType == CardType.debit)) {
+      final transactions = repo.getTransactionsForCard(card.id);
+      for (var t in transactions) {
+        if (t.type == TransactionType.credit) total += t.amount;
       }
     }
     return total;

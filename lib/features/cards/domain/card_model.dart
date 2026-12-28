@@ -92,9 +92,26 @@ class CardModel extends HiveObject {
       ? cardNumber.substring(cardNumber.length - 4) 
       : cardNumber;
 
+  bool get isAmex {
+    final bank = bankName.toLowerCase();
+    final sub = subCategory.toLowerCase();
+    return bank.contains('american express') ||
+        bank.contains('amex') ||
+        sub.contains('amex') ||
+        cardNumber.length == 15 ||
+        cardNumber.startsWith('34') ||
+        cardNumber.startsWith('37');
+  }
+
   String get formattedCardNumber {
-    // Split into chunks of 4
-    return cardNumber.replaceAllMapped(RegExp(r'.{4}'), (match) => '${match.group(0)} ');
+    final digits = cardNumber.replaceAll(RegExp(r'\s+'), '');
+    if (digits.length == 15) {
+      // Classic American Express 4-6-5 grouping
+      return '${digits.substring(0, 4)} ${digits.substring(4, 10)} ${digits.substring(10, 15)}';
+    }
+    return digits
+        .replaceAllMapped(RegExp(r'.{4}'), (match) => '${match.group(0)} ')
+        .trim();
   }
 
   bool get providesCashback => offersCashback;

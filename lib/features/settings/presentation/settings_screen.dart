@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/crimson_atmosphere.dart';
 import '../../../../core/backup/backup_service.dart';
 import '../../../../core/utils/biometrics_helper.dart';
 import '../../../../core/storage/hive_storage.dart';
@@ -14,10 +15,22 @@ class SettingsScreen extends ConsumerWidget {
       backgroundColor: AppTheme.scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text('Settings'),
-        backgroundColor: Colors.transparent,
+        backgroundColor: const Color(0xFF1A080E),
+        surfaceTintColor: Colors.transparent,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(
+            height: 1,
+            color: Colors.white.withValues(alpha: 0.08),
+          ),
+        ),
       ),
-      body: ListView(
-        children: [
+      body: CrimsonBackdrop(
+        glowColor: const Color(0xFF4A0E1C),
+        glowHeight: 280,
+        child: ListView(
+          padding: const EdgeInsets.only(top: 8, bottom: 32),
+          children: [
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 24, 16, 8),
             child: Text(
@@ -33,7 +46,10 @@ class SettingsScreen extends ConsumerWidget {
           ListTile(
             leading: const Icon(Icons.download, color: Colors.white),
             title: const Text('Backup Data', style: TextStyle(color: Colors.white)),
-            subtitle: const Text('Export encrypted backup file', style: TextStyle(color: Colors.white54)),
+            subtitle: const Text(
+              'Export encrypted backup (Cards, Banks, Ledger, Earnings)',
+              style: TextStyle(color: Colors.white54),
+            ),
             trailing: const Icon(Icons.chevron_right, color: Colors.white54),
             onTap: () => _showPasswordDialog(context, isExport: true),
           ),
@@ -67,7 +83,7 @@ class SettingsScreen extends ConsumerWidget {
                 title: const Text('App Lock', style: TextStyle(color: Colors.white)),
                 subtitle: const Text('Secure with biometrics/device lock', style: TextStyle(color: Colors.white54)),
                 value: isEnabled,
-                activeColor: AppTheme.primaryColor,
+                activeThumbColor: AppTheme.primaryColor,
                 onChanged: (value) async {
                   if (value) {
                     // Enable: Check availability first
@@ -137,6 +153,7 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }
